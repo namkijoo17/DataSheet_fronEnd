@@ -21,7 +21,7 @@ export const INSPECTION_MODES: InspectionModeOption[] = [
     code: '모드 02',
     title: '디버깅 모드',
     describe: ({ total }) =>
-      `하고 싶은 검사 항목만 골라서 진행합니다. 선택하지 않은 항목은 SKIP으로 저장됩니다. 전체 ${total}개 항목 중 선택`,
+      `하고 싶은 검사 항목만 골라서 진행합니다. 선택하지 않은 항목은 검사에서 제외됩니다. 전체 ${total}개 항목 중 선택`,
   },
   {
     id: 'PARTS_SHIPPING',

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import {
+  INSPECTION_MODES,
   useCompletedInspections,
   type InspectionSummaryResponse,
 } from '@/features/inspection/create-inspection';
@@ -63,8 +64,20 @@ function buildFolders(files: InspectionSummaryResponse[]): FolderGroup[] {
     .sort((a, b) => (b.latestAt ?? '').localeCompare(a.latestAt ?? ''));
 }
 
+/** 검사 모드 이름 (기본 검사 / 디버깅 모드 / 부품출하 검사 모드) */
+function modeTitle(mode: InspectionSummaryResponse['mode']) {
+  return INSPECTION_MODES.find((entry) => entry.id === mode)?.title ?? mode;
+}
+
 function matchesKeyword(item: InspectionSummaryResponse, needle: string) {
-  return [item.fileName, item.datasheetName, item.serialNo, item.unit, item.inspector]
+  return [
+    item.fileName,
+    item.datasheetName,
+    item.serialNo,
+    item.unit,
+    item.inspector,
+    modeTitle(item.mode),
+  ]
     .filter(Boolean)
     .some((value) => value!.toLowerCase().includes(needle));
 }
@@ -137,7 +150,7 @@ export function ArchiveList() {
         <input
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
-          placeholder="파일명, 데이터시트, 기번, 호기, 검사자 검색"
+          placeholder="파일명, 데이터시트, 기번, 호기, 검사자, 검사 모드 검색"
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[#9aa0a6]"
         />
       </label>
@@ -279,6 +292,16 @@ function FileList({
                     )}
                   >
                     {ng ? `NG ${item.ngCount}` : 'OK'}
+                  </span>
+                  <span
+                    className={cn(
+                      'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                      item.mode === 'BASIC'
+                        ? 'bg-[#f1f3f5] text-[#5f6368]'
+                        : 'bg-[#eef2ff] text-[#4338ca]',
+                    )}
+                  >
+                    {modeTitle(item.mode)}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-xs text-[#5f6368]">

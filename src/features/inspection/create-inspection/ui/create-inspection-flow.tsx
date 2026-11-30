@@ -16,7 +16,9 @@ import {
 import {
   completeInspection,
   discardInspection,
+  holdInspection,
   recordInspectionRecheck,
+  recordInspectionRecheckResult,
   restartInspection,
   startInspection,
 } from '../api/inspection-api';
@@ -214,6 +216,31 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
     }
   };
 
+  /** 재검사 후 입력된 값(요약)을 이력에 기록한다. 이력 보조 정보라 실패해도 검사를 막지 않는다. */
+  const handleRecheckResult = async (itemId: number, afterSummary: string | null) => {
+    if (inspectionId == null) return;
+    await recordInspectionRecheckResult(inspectionId, itemId, { afterSummary });
+  };
+
+  /** 보류: 입력을 저장하고 검사 상태를 '보류'로 바꾼 뒤 대시보드로 나간다 */
+  const handleHold = async () => {
+    const saved = (await queue?.flush(8000)) ?? true;
+    if (
+      !saved &&
+      !window.confirm('일부 입력이 아직 서버에 저장되지 않았습니다. 그래도 보류할까요?')
+    ) {
+      return;
+    }
+    try {
+      if (inspectionId != null) await holdInspection(inspectionId);
+    } catch (error) {
+      window.alert(errorMessage(error, '검사를 보류하지 못했습니다. 다시 시도해 주세요.'));
+      return;
+    }
+    await refreshInProgress();
+    router.push('/dashboard');
+  };
+
   /** 저장된 상태 그대로 검사를 나간다 (대시보드의 '이어하기'로 재개) */
   const leaveToDashboard = async () => {
     const saved = (await queue?.flush(8000)) ?? true;
@@ -368,8 +395,10 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
         onChange={handleAnswersChange}
         saveStatus={saveStatus}
         startAtFirstUnanswered={inspectionId != null}
-        onHold={() => void leaveToDashboard()}
+        onHold={() => void handleHold()}
         onRecheckReason={handleRecheckReason}
+        onRecheckResult={handleRecheckResult}
+        rechecks={resume?.inspection.rechecks}
         // 뒤로: 모드 선택 → (다시 뒤로) 기번/바코드 등 기본정보. 입력한 답변은 그대로 유지된다
         onBack={() => setStep('mode')}
         onComplete={() => setStep('confirm')}

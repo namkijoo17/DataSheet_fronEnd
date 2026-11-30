@@ -70,8 +70,9 @@ export function InspectionCompleteConfirm({
       answers,
       basic,
       detail: data,
+      mode,
     });
-  }, [data, items, answers, basic]);
+  }, [data, items, answers, basic, mode]);
 
   const rows = useMemo(
     () =>
@@ -143,10 +144,11 @@ export function InspectionCompleteConfirm({
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        <section className="grid grid-cols-3 gap-2">
+        <section className={cn('grid gap-2', mode === 'DEBUG' ? 'grid-cols-2' : 'grid-cols-3')}>
           <Stat label="OK" value={summary.ok} tone="ok" />
           <Stat label="NG" value={summary.ng} tone="ng" />
-          <Stat label="SKIP" value={summary.skip} tone="neutral" />
+          {/* 디버깅 모드에서는 SKIP 을 쓰지 않는다 */}
+          {mode !== 'DEBUG' && <Stat label="SKIP" value={summary.skip} tone="neutral" />}
         </section>
 
         <section className="rounded-2xl bg-white px-4 py-3 text-sm text-[#5f6368]">

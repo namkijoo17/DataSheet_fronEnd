@@ -31,7 +31,7 @@ export type DashboardStats = {
 
 /**
  * 진행 중 검사 목록(inProgress)을 받아 대시보드 요약을 만든다.
- * - 진행 중: 목록 길이
+ * - 진행 중: 목록 중 보류가 아닌 건수
  * - 오늘 완료: 완료 목록 중 완료 시각이 오늘인 건수
  * - 미처리 NG: 진행 중 검사 답변을 읽어 처리 방법이 없는 NG 항목 수
  */
@@ -82,7 +82,10 @@ export function useDashboardStats(
   });
 
   return {
-    inProgress: inProgress ? inProgress.length : null,
+    // 보류된 검사는 '진행 중'에 포함하지 않는다
+    inProgress: inProgress
+      ? inProgress.filter((item) => item.status !== 'ON_HOLD').length
+      : null,
     completedToday,
     pendingNg: pending.isError ? null : (pending.data ?? null),
   };

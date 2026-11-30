@@ -227,11 +227,17 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
       </Card>
 
       <Card title="판정 요약">
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div
+          className={cn(
+            'grid gap-2 text-center',
+            detail.mode === 'DEBUG' ? 'grid-cols-3' : 'grid-cols-4',
+          )}
+        >
           <Stat label="전체" value={summary.total} />
           <Stat label="OK" value={summary.ok} tone="ok" />
           <Stat label="NG" value={summary.ng} tone="ng" />
-          <Stat label="SKIP" value={summary.skip} />
+          {/* 디버깅 모드에서는 SKIP 을 쓰지 않는다 */}
+          {detail.mode !== 'DEBUG' && <Stat label="SKIP" value={summary.skip} />}
         </div>
       </Card>
 
@@ -288,9 +294,11 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
               <p className="mt-1 text-xs text-[#1f1f1f]">
                 사유 <span className="font-bold">{recheck.reason}</span>
               </p>
-              {recheck.previousSummary && (
-                <p className="mt-0.5 text-xs text-[#8b8f96]">이전 입력 · {recheck.previousSummary}</p>
-              )}
+              <p className="mt-0.5 text-xs text-[#8b8f96]">
+                이전 값 · {recheck.previousSummary ?? '-'}
+                <span className="mx-1.5">→</span>
+                이후 값 · {recheck.afterSummary ?? '-'}
+              </p>
             </li>
           ))}
           <TimelineRow label="마지막 저장" value={detail.updatedAt} />

@@ -29,7 +29,8 @@ export default function DashboardPage() {
         model: inspection.datasheetName,
         mode:
           INSPECTION_MODES.find((mode) => mode.id === inspection.mode)?.title ?? inspection.mode,
-        statusLabel: `저장 ${dayjs(inspection.updatedAt).format('M/D HH:mm')}`,
+        onHold: inspection.status === 'ON_HOLD',
+        statusLabel: `${inspection.status === 'ON_HOLD' ? '보류' : '저장'} ${dayjs(inspection.updatedAt).format('M/D HH:mm')}`,
         completedCount: inspection.answeredCount,
         totalCount: inspection.totalCount,
         href: `/inspections/${inspection.id}`,

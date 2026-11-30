@@ -3,6 +3,8 @@ export type InProgressInspection = {
   model: string;
   mode: string;
   statusLabel: string;
+  /** 보류된 검사 (목록에 '보류' 배지로 표시) */
+  onHold?: boolean;
   completedCount: number;
   totalCount: number;
   /** 이어하기 링크 (기본: /inspections/{id}) */

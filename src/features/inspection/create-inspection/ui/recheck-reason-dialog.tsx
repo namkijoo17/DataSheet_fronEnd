@@ -26,6 +26,8 @@ type RecheckReasonDialogProps = {
   open: boolean;
   /** 재검사할 항목 이름 */
   itemLabel: string;
+  /** 지금 입력돼 있는 값 요약 (이전값 확인용) */
+  previousSummary?: string | null;
   saving?: boolean;
   onCancel: () => void;
   onSubmit: (reason: string) => void;
@@ -34,6 +36,7 @@ type RecheckReasonDialogProps = {
 export function RecheckReasonDialog({
   open,
   itemLabel,
+  previousSummary = null,
   saving = false,
   onCancel,
   onSubmit,
@@ -44,6 +47,7 @@ export function RecheckReasonDialog({
         {/* 열릴 때마다 새로 마운트되어 선택이 초기화된다 */}
         <RecheckReasonForm
           itemLabel={itemLabel}
+          previousSummary={previousSummary}
           saving={saving}
           onCancel={onCancel}
           onSubmit={onSubmit}
@@ -55,11 +59,13 @@ export function RecheckReasonDialog({
 
 function RecheckReasonForm({
   itemLabel,
+  previousSummary,
   saving,
   onCancel,
   onSubmit,
 }: {
   itemLabel: string;
+  previousSummary: string | null;
   saving: boolean;
   onCancel: () => void;
   onSubmit: (reason: string) => void;
@@ -91,11 +97,18 @@ function RecheckReasonForm({
       <DialogHeader>
         <DialogTitle>재검사 사유</DialogTitle>
         <DialogDescription>
-          「{itemLabel}」 항목을 다시 검사합니다. 입력한 값은 지워지고 사유가 이력에 남습니다.
+          「{itemLabel}」 항목을 다시 검사합니다. 입력한 값은 지워지고 사유와 이전/이후 값이 이력에 남습니다.
         </DialogDescription>
       </DialogHeader>
 
       <div className="space-y-3">
+        {previousSummary && (
+          <p className="rounded-lg bg-[#f5f6f7] px-3 py-2 text-xs text-[#5f6368]">
+            이전 입력 · <span className="font-semibold text-[#1f1f1f]">{previousSummary}</span>
+          </p>
+        )}
+
+        <p className="text-xs font-semibold text-[#5f6368]">사유</p>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="재검사 사유">
           {[...PRESET_REASONS, OTHER].map((option) => {
             const active = selected === option;

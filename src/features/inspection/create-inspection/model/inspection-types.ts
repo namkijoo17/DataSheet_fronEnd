@@ -1,7 +1,8 @@
 import type { InspectionModeId } from './inspection-modes';
 import type { NgAction } from './ng-actions';
 
-export type InspectionStatus = 'IN_PROGRESS' | 'COMPLETED';
+/** IN_PROGRESS 진행 중 · ON_HOLD 보류 · COMPLETED 완료 */
+export type InspectionStatus = 'IN_PROGRESS' | 'ON_HOLD' | 'COMPLETED';
 
 export type InspectionBasicPayload = {
   serialNo: string | null;
@@ -45,12 +46,22 @@ export type InspectionRecheckPayload = {
   previousSummary: string | null;
 };
 
+/** 재검사 후 입력된 값 기록 요청 */
+export type InspectionRecheckResultPayload = {
+  afterSummary: string | null;
+};
+
 /** 재검사 이력 */
 export type InspectionRecheckResponse = {
   itemId: number;
   itemLabel: string | null;
   reason: string;
   previousSummary: string | null;
+  /** 이전 값 유지 여부 */
+  keepPrevious: boolean;
+  /** 재검사 후 값 요약 (아직 입력 전이면 null) */
+  afterSummary: string | null;
+  afterAt: string | null;
   inspector: string | null;
   /** yyyy-MM-ddTHH:mm:ss */
   createdAt: string;

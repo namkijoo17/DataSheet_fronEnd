@@ -6,6 +6,7 @@ import type {
   InspectionDetailResponse,
   InspectionRecheckPayload,
   InspectionRecheckResponse,
+  InspectionRecheckResultPayload,
   InspectionStartPayload,
   InspectionStatus,
   InspectionSummaryResponse,
@@ -26,11 +27,28 @@ export function restartInspection(id: number, body: InspectionStartPayload) {
   });
 }
 
-export function fetchInspections(status: InspectionStatus = 'IN_PROGRESS') {
+export function fetchInspections(
+  status: InspectionStatus | InspectionStatus[] = 'IN_PROGRESS',
+) {
+  const statuses = Array.isArray(status) ? status.join(',') : status;
   return apiClient<InspectionSummaryResponse[]>(
-    `/api/inspections?status=${status}`,
+    `/api/inspections?status=${statuses}`,
     { method: 'GET' },
   );
+}
+
+/** 검사를 보류(ON_HOLD) 상태로 바꾼다. 입력한 내용은 유지된다 */
+export function holdInspection(id: number) {
+  return apiClient<InspectionDetailResponse>(`/api/inspections/${id}/hold`, {
+    method: 'POST',
+  });
+}
+
+/** 보류된 검사를 이어하기: 진행 중(IN_PROGRESS)으로 되돌린다 */
+export function resumeInspectionStatus(id: number) {
+  return apiClient<InspectionDetailResponse>(`/api/inspections/${id}/resume`, {
+    method: 'POST',
+  });
 }
 
 export function fetchInspectionDetail(id: number) {
@@ -50,7 +68,19 @@ export function saveInspectionAnswer(
   });
 }
 
-/** 항목 재검사 사유를 기록한다 (서버에 저장된 해당 항목 답변도 함께 지워진다) */
+/** 재검사 후 입력된 값(요약)을 가장 최근 재검사 이력에 기록한다 */
+export function recordInspectionRecheckResult(
+  id: number,
+  itemId: number,
+  body: InspectionRecheckResultPayload,
+) {
+  return apiClient<InspectionRecheckResponse>(
+    `/api/inspections/${id}/rechecks/${itemId}/result`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  );
+}
+
+/** 항목 재검사 사유를 기록한다 (이전값 초기화면 서버에 저장된 해당 항목 답변도 함께 지워진다) */
 export function recordInspectionRecheck(
   id: number,
   itemId: number,

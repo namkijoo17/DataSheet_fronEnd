@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import dayjs from 'dayjs';
 
@@ -26,6 +26,7 @@ import { summarizeAnswerForLog } from '../lib/answer-summary';
 import { buildNgEventInfo, isNgAnswer } from '../lib/ng-event';
 import type { InspectionModeId } from '../model/inspection-modes';
 import { INSPECTION_MODES } from '../model/inspection-modes';
+import type { InspectionRecheckResponse } from '../model/inspection-types';
 import type { NgAction } from '../model/ng-actions';
 import { NgOccurredDialog } from './ng-occurred-dialog';
 import { RecheckReasonDialog } from './recheck-reason-dialog';
@@ -56,6 +57,10 @@ type InspectionFillFormProps = {
     reason: string;
     previousSummary: string | null;
   }) => Promise<void>;
+  /** 재검사 후 입력된 값(요약)을 이력에 기록한다 (이전/이후 비교용) */
+  onRecheckResult?: (itemId: number, afterSummary: string | null) => Promise<void>;
+  /** 이어하기로 불러온 기존 재검사 이력 */
+  rechecks?: InspectionRecheckResponse[];
   /** 서버 저장 상태 표시 */
   saveStatus?: SaveStatus;
   /** 이어하기: 처음 열 때 첫 미입력 항목으로 이동 */
@@ -133,6 +138,8 @@ export function InspectionFillForm({
   onComplete,
   onHold,
   onRecheckReason,
+  onRecheckResult,
+  rechecks,
   saveStatus = 'idle',
   startAtFirstUnanswered = false,
 }: InspectionFillFormProps) {
@@ -148,11 +155,51 @@ export function InspectionFillForm({
   const [recheckSaving, setRecheckSaving] = useState(false);
   /** 'NG 항목만 재검증'을 이미 선택한 항목 (같은 항목에서 다시 고를 수 없음) */
   const [recheckedIds, setRecheckedIds] = useState<Set<number>>(() => new Set());
+  /**
+   * 입력이 끝난 항목은 '재검사'를 눌러야만 고칠 수 있다.
+   * 이 항목에 들어왔을 때 비어 있었거나(처음 입력), 재검사로 열린 항목만 수정 가능(editableId).
+   */
+  const [lastItemId, setLastItemId] = useState<number | null>(null);
+  const [editableId, setEditableId] = useState<number | null>(null);
+  /** 재검사 이력이 있어 '재검사 후 값'을 계속 기록해야 하는 항목 */
+  const [trackedRecheckIds, setTrackedRecheckIds] = useState<Set<number>>(
+    () => new Set((rechecks ?? []).map((recheck) => recheck.itemId)),
+  );
+  /** 항목별로 서버에 마지막으로 기록한 '재검사 후 값' */
+  const [recordedAfter] = useState(() => {
+    const map = new Map<number, string | null>();
+    for (const recheck of rechecks ?? []) map.set(recheck.itemId, recheck.afterSummary);
+    return map;
+  });
+  const onRecheckResultRef = useRef(onRecheckResult);
+  useEffect(() => {
+    onRecheckResultRef.current = onRecheckResult;
+  });
 
   const allItems = useMemo(
     () => listInspectionItems(normalizeDatasheetItems(data?.items ?? [])),
     [data],
   );
+
+  // 재검사한 항목의 현재 값이 바뀌면 이력의 '재검사 후 값'을 갱신한다 (이전/이후 비교)
+  useEffect(() => {
+    if (trackedRecheckIds.size === 0) return;
+    const timer = window.setTimeout(() => {
+      for (const itemId of trackedRecheckIds) {
+        const item = allItems.find((entry) => entry.id === itemId);
+        if (!item) continue;
+        const summary = summarizeAnswerForLog(item, answers[itemId]);
+        const recorded = recordedAfter.get(itemId) ?? null;
+        if (summary === recorded) continue;
+        recordedAfter.set(itemId, summary);
+        void onRecheckResultRef.current?.(itemId, summary).catch(() => {
+          // 이력 보조 정보라 실패해도 검사는 계속한다. 다음 변경 때 다시 시도한다.
+          recordedAfter.set(itemId, recorded);
+        });
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [answers, trackedRecheckIds, allItems, recordedAfter]);
   // 디버깅 모드: 고르지 않은 항목(SKIP)은 검사 순서에서 뺀다
   const items = useMemo(
     () =>
@@ -199,6 +246,17 @@ export function InspectionFillForm({
   const prev = index > 0 ? items[index - 1] : null;
   const next = index < items.length - 1 ? items[index + 1] : null;
   const answer = current ? answers[current.id] : undefined;
+
+  // 항목에 들어온 순간 이미 입력돼 있으면 잠그고, 비어 있으면 처음 입력할 수 있게 연다
+  if (current && lastItemId !== current.id) {
+    setLastItemId(current.id);
+    setEditableId(summarizeAnswerForLog(current, answer) == null ? current.id : null);
+  }
+  const locked =
+    current != null &&
+    editableId !== current.id &&
+    answer?.ngAction !== 'RECHECK' &&
+    summarizeAnswerForLog(current, answer) != null;
 
   const percent = items.length === 0 ? 0 : Math.round(((index + 1) / items.length) * 100);
   const complete = isInspectionComplete(items, answers, mode);
@@ -256,19 +314,18 @@ export function InspectionFillForm({
     if (action === 'RECHECK') {
       // 다음으로 넘어가지 않고 이 항목을 바로 다시 확인한다 (값을 고치면 이력이 초기화됨)
       setRecheckedIds((prevSet) => new Set(prevSet).add(item.id));
+      setEditableId(item.id);
       return;
     }
     // CONTINUE
     proceed();
   };
 
-  /** 팝업에서 '재검사': 현재 항목 값을 지우고 다시 입력 */
+  /** 팝업에서 '재검사': 사유와 이전값 유지/초기화를 먼저 받는다 */
   const handleNgRecheck = () => {
     if (!ngOpen) return;
-    const nextAnswers = { ...answers };
-    delete nextAnswers[ngOpen.itemId];
-    onChange(nextAnswers);
     setNgOpen(null);
+    setRecheckOpen(true);
   };
 
   const goPrev = () => {
@@ -297,13 +354,18 @@ export function InspectionFillForm({
     if (!current) return;
     setRecheckSaving(true);
     try {
+      const previousSummary = summarizeAnswerForLog(current, answer);
       await onRecheckReason({
         itemId: current.id,
         itemLabel: current.label,
         reason,
-        previousSummary: summarizeAnswerForLog(current, answer),
+        previousSummary,
       });
+      // 재검사는 값을 초기화하므로 '재검사 후 값'은 새로 입력하기 전까지 비어 있다
+      recordedAfter.set(current.id, null);
+      setTrackedRecheckIds((prevSet) => new Set(prevSet).add(current.id));
       clearCurrentAnswer();
+      setEditableId(current.id);
       setRecheckOpen(false);
     } catch {
       // 저장 실패 안내는 상위에서 처리했다. 사유 창은 열어 둔 채 다시 시도하게 한다.
@@ -313,7 +375,9 @@ export function InspectionFillForm({
   };
 
   const updateCurrent = (patch: Partial<InspectionAnswer>) => {
-    if (!current) return;
+    if (!current || locked) return;
+    // 편집 중에는 값이 채워져도 잠기지 않게 한다
+    setEditableId(current.id);
     onChange(patchAnswer(answers, current.id, patch));
   };
 
@@ -558,7 +622,19 @@ export function InspectionFillForm({
             </div>
           )}
 
-          <div className="space-y-3 md:space-y-5">
+          {locked && (
+            <p className="rounded-xl bg-[#f5f6f7] px-4 py-3 text-sm font-semibold text-[#5f6368] md:text-base">
+              입력이 끝난 항목입니다 · 값을 고치려면 하단 &lsquo;재검사&rsquo;를 누르세요.
+            </p>
+          )}
+
+          <fieldset
+            disabled={locked}
+            className={cn(
+              'm-0 min-w-0 space-y-3 border-0 p-0 md:space-y-5',
+              locked && 'opacity-60',
+            )}
+          >
             {current.inputType === 'NUMBER' && (
               <>
                 <section className="space-y-2">
@@ -735,7 +811,7 @@ export function InspectionFillForm({
               </div>
             )}
 
-          </div>
+          </fieldset>
         </div>
       </div>
 
@@ -870,6 +946,7 @@ export function InspectionFillForm({
       <RecheckReasonDialog
         open={recheckOpen}
         itemLabel={current.label}
+        previousSummary={summarizeAnswerForLog(current, answer)}
         saving={recheckSaving}
         onCancel={() => setRecheckOpen(false)}
         onSubmit={(reason) => void submitRecheck(reason)}

@@ -8,7 +8,7 @@ import {
   fetchDatasheetDetail,
 } from '@/features/settings';
 
-import { fetchInspectionDetail } from '../api/inspection-api';
+import { fetchInspectionDetail, resumeInspectionStatus } from '../api/inspection-api';
 import { CreateInspectionFlow } from './create-inspection-flow';
 
 type ResumeInspectionProps = {
@@ -19,7 +19,11 @@ type ResumeInspectionProps = {
 export function ResumeInspection({ inspectionId }: ResumeInspectionProps) {
   const inspectionQuery = useQuery({
     queryKey: ['inspection', inspectionId],
-    queryFn: () => fetchInspectionDetail(inspectionId),
+    // 보류된 검사를 열면 진행 중으로 되돌린다 (이어하기)
+    queryFn: async () => {
+      const detail = await fetchInspectionDetail(inspectionId);
+      return detail.status === 'ON_HOLD' ? resumeInspectionStatus(inspectionId) : detail;
+    },
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: false,

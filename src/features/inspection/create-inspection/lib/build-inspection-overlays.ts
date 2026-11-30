@@ -112,8 +112,21 @@ function overlayForInspectionItem(
   detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,
   unitSlotIndex: number | null,
 ): InspectionOverlay[] {
-  if (!answer || answer.skipped) return [];
+  if (!answer) return [];
   const marks: InspectionOverlay[] = [];
+
+  // SKIP 으로 표시한 항목은 칸에 'SKIP' 을 적는다 (배열 항목은 첫 칸)
+  if (answer.skipped) {
+    const firstSlot = item.array ? (item.slots ?? [])[0] : null;
+    pushMark(
+      marks,
+      `item-${item.id}-skip`,
+      regionOf(firstSlot ?? item, detail),
+      'text',
+      'SKIP',
+    );
+    return marks;
+  }
 
   if (
     item.inputType === 'OK_NG' ||
@@ -377,8 +390,10 @@ export function buildInspectionOverlays(params: {
   answers: InspectionAnswers;
   basic: BasicInfoFormValues;
   detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>;
+  /** 디버깅 모드에서는 고르지 않은 항목(skipped)을 'SKIP' 으로 적지 않고 비워 둔다 */
+  mode?: InspectionModeId;
 }): InspectionOverlay[] {
-  const { items, answers, basic, detail } = params;
+  const { items, answers, basic, detail, mode } = params;
   const unitSlotIndex = resolveUnitSlotIndex(items, basic.unit);
   const marks: InspectionOverlay[] = [
     ...overlaysForBasicInfo(items, basic, detail),
@@ -386,6 +401,7 @@ export function buildInspectionOverlays(params: {
 
   for (const item of items) {
     if (!isInspectionItem(item)) continue;
+    if (mode === 'DEBUG' && answers[item.id]?.skipped) continue;
     marks.push(
       ...overlayForInspectionItem(
         item,
@@ -412,6 +428,8 @@ export function buildInspectionResultRows(params: {
       if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
       return a.itemNo - b.itemNo;
     })
+    // 디버깅 모드: 고르지 않은 항목은 SKIP 이 아니라 검사 대상에서 제외한다 (결과에 나타나지 않음)
+    .filter((item) => !(params.mode === 'DEBUG' && answers[item.id]?.skipped))
     .map((item) => {
       const answer = answers[item.id];
       if (answer?.skipped) {
@@ -421,7 +439,7 @@ export function buildInspectionResultRows(params: {
           standard: formatStandard(item, unitSlotIndex),
           specDescription: item.specDescription?.trim() || null,
           measured: null,
-          finalValue: null,
+          finalValue: 'SKIP',
           judgment: 'SKIP' as const,
           highlightNg: false,
         };
