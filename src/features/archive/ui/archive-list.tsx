@@ -10,6 +10,7 @@ import {
   FileText,
   Folder,
   Search,
+  Sheet,
 } from 'lucide-react';
 
 import {
@@ -19,12 +20,8 @@ import {
 } from '@/features/inspection/create-inspection';
 import { cn } from '@/shared/lib/utils';
 
-import {
-  downloadResultFile,
-  formatDateTime,
-  openResultFile,
-  sortTime,
-} from '../lib/result-file';
+import { exportInspectionsExcel } from '../lib/export-inspection';
+import { downloadResultFile, formatDateTime, openResultFile, sortTime } from '../lib/result-file';
 
 type FolderGroup = {
   datasheetId: number;
@@ -87,6 +84,9 @@ export function ArchiveList() {
   const [keyword, setKeyword] = useState('');
   const [folderId, setFolderId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
+  /** 체크한 검사 (엑셀 다운로드 대상) */
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
   const files = useMemo(() => (data ?? []).filter((item) => item.fileName), [data]);
   const folders = useMemo(() => buildFolders(files), [files]);
@@ -126,6 +126,54 @@ export function ArchiveList() {
   const download = (item: InspectionSummaryResponse) =>
     runFile(item, downloadResultFile, '파일을 다운로드하지 못했습니다.');
 
+  const toggleOne = (id: number) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleMany = (ids: number[], checked: boolean) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
+  /** 체크한 검사가 있으면 그것만, 없으면 지금 화면에 보이는 파일들(검색 결과 / 선택한 폴더 / 전체)을 내보낸다 */
+  const selectedItems = useMemo(
+    () => files.filter((item) => selectedIds.has(item.id)),
+    [files, selectedIds],
+  );
+  const exportItems =
+    selectedItems.length > 0
+      ? selectedItems
+      : searching
+        ? searchResults
+        : (currentFolder?.items ?? files);
+  const exportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const scopeName =
+        selectedItems.length > 0
+          ? '선택'
+          : searching
+            ? '검색결과'
+            : (currentFolder?.name ?? '전체');
+      const scope = scopeName.replace(/[\\/:*?"<>|]/g, '_');
+      await exportInspectionsExcel(exportItems, `검사결과_${scope}_${stamp}.xlsx`);
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '엑셀 파일을 만들지 못했습니다.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const showFolderGrid = !searching && currentFolder == null;
   const showFolderFiles = !searching && currentFolder != null;
 
@@ -139,9 +187,33 @@ export function ArchiveList() {
           </p>
         </div>
         {data && (
-          <p className="shrink-0 text-sm font-semibold text-[#5f6368]">
-            {folders.length}개 폴더 · 총 {files.length}건
-          </p>
+          <div className="flex shrink-0 items-center gap-3">
+            <p className="text-sm font-semibold text-[#5f6368]">
+              {folders.length}개 폴더 · 총 {files.length}건
+            </p>
+            <button
+              type="button"
+              disabled={exportItems.length === 0 || exporting}
+              onClick={() => void exportExcel()}
+              className="flex h-9 items-center gap-1 rounded-lg border border-[#d8dce3] bg-white px-3 text-xs font-semibold text-[#1f1f1f] disabled:opacity-40"
+            >
+              <Sheet className="size-3.5" />
+              {exporting
+                ? '만드는 중...'
+                : selectedItems.length > 0
+                  ? `선택 ${selectedItems.length}건 엑셀`
+                  : '엑셀'}
+            </button>
+            {selectedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-xs font-semibold text-[#5f6368] underline"
+              >
+                선택 해제
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -203,6 +275,9 @@ export function ArchiveList() {
           busyId={busyId}
           onOpen={open}
           onDownload={download}
+          selectedIds={selectedIds}
+          onToggle={toggleOne}
+          onToggleAll={toggleMany}
         />
       )}
 
@@ -245,6 +320,9 @@ export function ArchiveList() {
           busyId={busyId}
           onOpen={open}
           onDownload={download}
+          selectedIds={selectedIds}
+          onToggle={toggleOne}
+          onToggleAll={toggleMany}
         />
       )}
     </section>
@@ -257,94 +335,119 @@ function FileList({
   busyId,
   onOpen,
   onDownload,
+  selectedIds,
+  onToggle,
+  onToggleAll,
 }: {
   items: InspectionSummaryResponse[];
   showFolder: boolean;
   busyId: number | null;
   onOpen: (item: InspectionSummaryResponse) => void;
   onDownload: (item: InspectionSummaryResponse) => void;
+  selectedIds: Set<number>;
+  onToggle: (id: number) => void;
+  onToggleAll: (ids: number[], checked: boolean) => void;
 }) {
+  const allChecked = items.length > 0 && items.every((item) => selectedIds.has(item.id));
   return (
-    <ul className="space-y-2.5">
-      {items.map((item) => {
-        const busy = busyId === item.id;
-        const ng = (item.ngCount ?? 0) > 0;
-        return (
-          <li
-            key={item.id}
-            className="flex items-center gap-3 rounded-2xl border border-[#e8eaed] bg-white px-4 py-3.5 transition-colors hover:border-[#c7ccd4]"
-          >
-            <Link
-              href={`/archive/${item.id}`}
-              className="flex min-w-0 flex-1 items-center gap-3"
+    <div className="space-y-2.5">
+      <label className="flex w-fit cursor-pointer items-center gap-2 px-1 text-xs font-semibold text-[#5f6368]">
+        <input
+          type="checkbox"
+          checked={allChecked}
+          onChange={(event) =>
+            onToggleAll(
+              items.map((item) => item.id),
+              event.target.checked,
+            )
+          }
+          className="size-4 accent-[#3c3c3c]"
+        />
+        전체 선택
+      </label>
+      <ul className="space-y-2.5">
+        {items.map((item) => {
+          const busy = busyId === item.id;
+          const ng = (item.ngCount ?? 0) > 0;
+          return (
+            <li
+              key={item.id}
+              className="flex items-center gap-3 rounded-2xl border border-[#e8eaed] bg-white px-4 py-3.5 transition-colors hover:border-[#c7ccd4]"
             >
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f4f6f8]">
-                <FileText className="size-5 text-[#5f6368]" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="truncate text-sm font-bold text-[#1f1f1f]">{item.fileName}</p>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
-                      ng ? 'bg-[#fef2f2] text-[#b91c1c]' : 'bg-[#ecfdf3] text-[#166534]',
-                    )}
-                  >
-                    {ng ? `NG ${item.ngCount}` : 'OK'}
-                  </span>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
-                      item.mode === 'BASIC'
-                        ? 'bg-[#f1f3f5] text-[#5f6368]'
-                        : 'bg-[#eef2ff] text-[#4338ca]',
-                    )}
-                  >
-                    {modeTitle(item.mode)}
-                  </span>
+              <input
+                type="checkbox"
+                checked={selectedIds.has(item.id)}
+                onChange={() => onToggle(item.id)}
+                aria-label={`${item.fileName ?? '검사'} 선택`}
+                className="size-4 shrink-0 accent-[#3c3c3c]"
+              />
+              <Link href={`/archive/${item.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f4f6f8]">
+                  <FileText className="size-5 text-[#5f6368]" />
                 </div>
-                <p className="mt-0.5 truncate text-xs text-[#5f6368]">
-                  {showFolder ? `${item.datasheetName} · ` : ''}
-                  {item.serialNo ? `기번 ${item.serialNo}` : '기번 없음'}
-                </p>
-                <p className="mt-0.5 text-xs text-[#8b8f96]">
-                  {item.inspector || '-'} · {formatDateTime(sortTime(item))}
-                </p>
-              </div>
-            </Link>
 
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onOpen(item)}
-                className="flex h-9 items-center gap-1 rounded-lg border border-[#d8dce3] px-2.5 text-xs font-semibold text-[#1f1f1f] disabled:opacity-50"
-              >
-                <ExternalLink className="size-3.5" />
-                열기
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onDownload(item)}
-                className="flex h-9 items-center gap-1 rounded-lg bg-[#3c3c3c] px-2.5 text-xs font-semibold text-white disabled:opacity-50"
-              >
-                <Download className="size-3.5" />
-                저장
-              </button>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-bold text-[#1f1f1f]">{item.fileName}</p>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                        ng ? 'bg-[#fef2f2] text-[#b91c1c]' : 'bg-[#ecfdf3] text-[#166534]',
+                      )}
+                    >
+                      {ng ? `NG ${item.ngCount}` : 'OK'}
+                    </span>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                        item.mode === 'BASIC'
+                          ? 'bg-[#f1f3f5] text-[#5f6368]'
+                          : 'bg-[#eef2ff] text-[#4338ca]',
+                      )}
+                    >
+                      {modeTitle(item.mode)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-[#5f6368]">
+                    {showFolder ? `${item.datasheetName} · ` : ''}
+                    {item.serialNo ? `기번 ${item.serialNo}` : '기번 없음'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#8b8f96]">
+                    {item.inspector || '-'} · {formatDateTime(sortTime(item))}
+                  </p>
+                </div>
+              </Link>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onOpen(item)}
+                  className="flex h-9 items-center gap-1 rounded-lg border border-[#d8dce3] px-2.5 text-xs font-semibold text-[#1f1f1f] disabled:opacity-50"
+                >
+                  <ExternalLink className="size-3.5" />
+                  열기
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onDownload(item)}
+                  className="flex h-9 items-center gap-1 rounded-lg bg-[#3c3c3c] px-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  <Download className="size-3.5" />
+                  저장
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
 function Message({ text }: { text: string }) {
   return (
-    <div className="rounded-2xl bg-white px-4 py-10 text-center text-sm text-[#8b8f96]">
-      {text}
-    </div>
+    <div className="rounded-2xl bg-white px-4 py-10 text-center text-sm text-[#8b8f96]">{text}</div>
   );
 }

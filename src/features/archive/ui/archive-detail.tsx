@@ -3,83 +3,19 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, Download, ExternalLink } from 'lucide-react';
+import { ChevronLeft, Download, ExternalLink, Sheet } from 'lucide-react';
 
-import {
-  buildInspectionResultRows,
-  buildNgEventInfo,
-  fetchInspectionDetail,
-  fromAnswersResponse,
-  fromBasicPayload,
-  INSPECTION_MODES,
-  isInspectionItem,
-  NG_ACTION_OPTIONS,
-  PART_NUMBER_SLOTS,
-  resolveUnitSlotIndex,
-  summarizeResults,
-  type InspectionDetailResponse,
-} from '@/features/inspection/create-inspection';
-import {
-  normalizeDatasheetItems,
-  useDatasheetDetail,
-  type DatasheetItem,
-} from '@/features/settings';
+import { fetchInspectionDetail, PART_NUMBER_SLOTS } from '@/features/inspection/create-inspection';
+import { normalizeDatasheetItems, useDatasheetDetail } from '@/features/settings';
 import { cn } from '@/shared/lib/utils';
 
-import {
-  downloadResultFile,
-  formatDateTime,
-  openResultFile,
-} from '../lib/result-file';
-
-type NgHistoryEntry = {
-  itemId: number;
-  actionTitle: string;
-  occurredAt: string | null;
-  info: ReturnType<typeof buildNgEventInfo>;
-};
-
-/** 저장된 검사 응답 + 데이터시트 항목으로 상세 화면용 데이터를 만든다 */
-function buildArchiveView(detail: InspectionDetailResponse, items: DatasheetItem[]) {
-  const basic = fromBasicPayload(detail.basic);
-  const answers = fromAnswersResponse(detail.answers);
-  const unitSlotIndex = resolveUnitSlotIndex(items, basic.unit);
-  const rows = buildInspectionResultRows({
-    items,
-    answers,
-    unitSlotIndex,
-    mode: detail.mode,
-  });
-  const summary = summarizeResults(rows);
-
-  const inspectionItems = items.filter(isInspectionItem);
-  const ngHistory: NgHistoryEntry[] = inspectionItems
-    .flatMap((item) => {
-      const answer = answers[item.id];
-      if (!answer?.ngAction) return [];
-      return [
-        {
-          itemId: item.id,
-          actionTitle:
-            NG_ACTION_OPTIONS.find((option) => option.id === answer.ngAction)?.title ??
-            answer.ngAction,
-          occurredAt: answer.ngOccurredAt ?? null,
-          info: buildNgEventInfo(item, answer, unitSlotIndex),
-        },
-      ];
-    })
-    .sort((a, b) => (a.occurredAt ?? '').localeCompare(b.occurredAt ?? ''));
-
-  const recordedIds = new Set(ngHistory.map((entry) => entry.itemId));
-  const unrecordedNgCount = rows.filter(
-    (row) => row.judgment === 'NG' && !recordedIds.has(row.itemId),
-  ).length;
-
-  return { basic, rows, summary, ngHistory, unrecordedNgCount };
-}
+import { buildArchiveView, buildItemRows, inspectionModeTitle } from '../lib/archive-view';
+import { buildItemsWorkbook, downloadWorkbook, xlsxFileNameFrom } from '../lib/export-excel';
+import { downloadResultFile, formatDateTime, openResultFile } from '../lib/result-file';
 
 export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
   const [busy, setBusy] = useState<'open' | 'download' | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['inspections', 'detail', inspectionId],
@@ -90,10 +26,7 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
   const datasheetQuery = useDatasheetDetail(detail?.datasheetId ?? 0);
   const datasheet = datasheetQuery.data;
 
-  const items = useMemo(
-    () => normalizeDatasheetItems(datasheet?.items ?? []),
-    [datasheet],
-  );
+  const items = useMemo(() => normalizeDatasheetItems(datasheet?.items ?? []), [datasheet]);
 
   const view = useMemo(
     () => (detail && datasheet ? buildArchiveView(detail, items) : null),
@@ -121,7 +54,7 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
   const { basic, rows, summary, ngHistory, unrecordedNgCount } = view;
   const fileName = detail.fileName ?? `inspection_${detail.id}.pdf`;
   const isNg = summary.ng > 0;
-  const modeTitle = INSPECTION_MODES.find((mode) => mode.id === detail.mode)?.title ?? detail.mode;
+  const modeTitle = inspectionModeTitle(detail.mode);
   const filledParts = PART_NUMBER_SLOTS.filter((slot) => basic.parts[slot]?.trim());
 
   const runFile = async (kind: 'open' | 'download') => {
@@ -134,6 +67,24 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
       window.alert(error instanceof Error ? error.message : '파일을 처리하지 못했습니다.');
     } finally {
       setBusy(null);
+    }
+  };
+
+  const exportExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const excelName = xlsxFileNameFrom(fileName);
+      await downloadWorkbook(
+        buildItemsWorkbook(
+          excelName,
+          buildItemRows({ detail, view, datasheetName: datasheet.name, fileName }),
+        ),
+      );
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : '엑셀 파일을 만들지 못했습니다.');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -186,6 +137,15 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
           </button>
           <button
             type="button"
+            disabled={exporting}
+            onClick={() => void exportExcel()}
+            className="flex h-9 items-center gap-1 rounded-lg border border-[#d8dce3] bg-white px-3 text-xs font-semibold text-[#1f1f1f] disabled:opacity-50"
+          >
+            <Sheet className="size-3.5" />
+            {exporting ? '만드는 중...' : '엑셀'}
+          </button>
+          <button
+            type="button"
             disabled={busy != null}
             onClick={() => void runFile('download')}
             className="flex h-9 items-center gap-1 rounded-lg bg-[#3c3c3c] px-3 text-xs font-semibold text-white disabled:opacity-50"
@@ -201,7 +161,9 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
           {infoRows.map(([label, value]) => (
             <div key={label} className="min-w-0">
               <dt className="text-xs font-semibold text-[#8b8f96]">{label}</dt>
-              <dd className="mt-0.5 break-words font-semibold text-[#1f1f1f]">{value?.trim() || '-'}</dd>
+              <dd className="mt-0.5 break-words font-semibold text-[#1f1f1f]">
+                {value?.trim() || '-'}
+              </dd>
             </div>
           ))}
         </dl>
@@ -366,15 +328,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Stat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: 'ok' | 'ng';
-}) {
+function Stat({ label, value, tone }: { label: string; value: number; tone?: 'ok' | 'ng' }) {
   return (
     <div className="rounded-xl bg-[#f7f8fa] px-2 py-2.5">
       <p className="text-xs font-semibold text-[#8b8f96]">{label}</p>
