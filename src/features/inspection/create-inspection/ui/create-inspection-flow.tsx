@@ -25,6 +25,7 @@ import {
 import type { InspectionAnswers } from '../lib/inspection-answers';
 import {
   emptyBasicInfoValues,
+  todayInspectDate,
   type BasicInfoFormValues,
 } from '../lib/basic-info-fields';
 import {
@@ -322,7 +323,7 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
             setInspectionId(null);
           }
           setDatasheet(sheet);
-          setBasicValues(emptyBasicInfoValues(userName));
+          setBasicValues(emptyBasicInfoValues(userName, todayInspectDate()));
           resetAnswers({});
           setStep('basic');
         }}

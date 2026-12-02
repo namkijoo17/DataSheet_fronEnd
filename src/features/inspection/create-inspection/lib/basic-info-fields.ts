@@ -40,14 +40,20 @@ export type BasicInfoFormValues = {
   parts: Record<PartNumberSlot, string>;
 };
 
+/** 오늘 날짜(YYYY-MM-DD). 이벤트/요청 시점에만 호출할 것 — 프리렌더 경로에서 쓰지 않음 */
+export function todayInspectDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export function emptyBasicInfoValues(
   inspector = '',
+  inspectDate = '',
 ): BasicInfoFormValues {
   return {
     serialNo: '',
     unit: '',
     line: '',
-    inspectDate: new Date().toISOString().slice(0, 10),
+    inspectDate,
     inspector,
     inspectorChangeReason: '',
     temperature: '',
