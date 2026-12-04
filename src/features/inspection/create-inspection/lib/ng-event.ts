@@ -22,7 +22,7 @@ export function isNgAnswer(
   answer: InspectionAnswer | undefined,
   unitSlotIndex: number | null,
 ): boolean {
-  if (!answer || answer.skipped) return false;
+  if (!answer || answer.skipped === true) return false;
   if (answer.judgment === 'NG') return true;
   if (answer.judgment === 'OK') return false;
   if (item.inputType === 'NUMBER') {

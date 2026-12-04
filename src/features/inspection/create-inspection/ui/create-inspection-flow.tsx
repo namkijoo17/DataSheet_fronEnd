@@ -114,11 +114,14 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
     queryClient.invalidateQueries({ queryKey: inProgressInspectionsQueryKey });
 
   /** 항목 입력이 바뀔 때마다 바뀐 항목만 서버 저장 큐에 넣는다 */
-  const handleAnswersChange = (next: InspectionAnswers) => {
-    const changed = diffAnswerItemIds(answersRef.current, next);
-    resetAnswers(next);
+  const handleAnswersChange = (
+    next: InspectionAnswers | ((prev: InspectionAnswers) => InspectionAnswers),
+  ) => {
+    const resolved = typeof next === 'function' ? next(answersRef.current) : next;
+    const changed = diffAnswerItemIds(answersRef.current, resolved);
+    resetAnswers(resolved);
     for (const itemId of changed) {
-      queue?.enqueue(itemId, toAnswerPayload(next[itemId]));
+      queue?.enqueue(itemId, toAnswerPayload(resolved[itemId]));
     }
   };
 

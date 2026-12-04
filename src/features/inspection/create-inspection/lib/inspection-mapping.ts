@@ -72,13 +72,15 @@ export function fromAnswersResponse(
       slotValues[Number(slot)] = value;
     }
     result[itemId] = {
-      skipped: answer.skipped || undefined,
-      value: answer.value ?? undefined,
-      slotIndex: answer.slotIndex,
-      judgment: answer.judgment,
-      slotValues: Object.keys(slotValues).length > 0 ? slotValues : undefined,
-      ngAction: answer.ngAction,
-      ngOccurredAt: answer.ngOccurredAt,
+      // API 값이 true 일 때만 SKIP 으로 본다 (이어하기/보관함에서 NG 로 덮이지 않게)
+      skipped: answer.skipped === true ? true : undefined,
+      value: answer.skipped ? undefined : (answer.value ?? undefined),
+      slotIndex: answer.skipped ? null : answer.slotIndex,
+      judgment: answer.skipped ? null : answer.judgment,
+      slotValues:
+        answer.skipped || Object.keys(slotValues).length === 0 ? undefined : slotValues,
+      ngAction: answer.skipped ? null : answer.ngAction,
+      ngOccurredAt: answer.skipped ? null : answer.ngOccurredAt,
     };
   }
   return result;

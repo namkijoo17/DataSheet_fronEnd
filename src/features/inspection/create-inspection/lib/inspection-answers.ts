@@ -74,7 +74,8 @@ export function resolveDisplayJudgment(
   unitSlotIndex: number | null,
 ): 'OK' | 'NG' | 'SKIP' | null {
   if (!answer) return null;
-  if (answer.skipped) return 'SKIP';
+  // SKIP 이 최우선. 이전 NG 판정이 남아 있어도 SKIP 으로 표시한다.
+  if (answer.skipped === true) return 'SKIP';
   if (answer.judgment === 'OK' || answer.judgment === 'NG') {
     return answer.judgment;
   }

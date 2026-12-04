@@ -38,6 +38,10 @@ function listInspectionItems(items: DatasheetItem[]) {
   });
 }
 
+type AnswersUpdater =
+  | InspectionAnswers
+  | ((prev: InspectionAnswers) => InspectionAnswers);
+
 type InspectionFillFormProps = {
   datasheetId: number;
   datasheetLabel: string;
@@ -45,7 +49,7 @@ type InspectionFillFormProps = {
   unitLabel: string;
   mode: InspectionModeId;
   answers: InspectionAnswers;
-  onChange: (answers: InspectionAnswers) => void;
+  onChange: (answers: AnswersUpdater) => void;
   onBack: () => void;
   onComplete: () => void;
   /** 보류: 저장된 상태로 검사를 나간다 */
@@ -79,6 +83,11 @@ function patchAnswer(
   itemId: number,
   patch: Partial<InspectionAnswer>,
 ): InspectionAnswers {
+  // SKIP 된 항목은 SKIP 해제로만 다시 입력한다. 늦게 도착한 입력 onChange 가
+  // skipped 를 지우고 이전 NG 값으로 덮어쓰지 않게 막는다.
+  if (answers[itemId]?.skipped) {
+    return answers;
+  }
   return {
     ...answers,
     // 값을 고치면 이전 NG 처리 이력은 무효 → 다시 NG면 처리 방법을 새로 선택
@@ -92,8 +101,29 @@ function patchAnswer(
   };
 }
 
+/** 항목을 SKIP 으로 표시 (이전 값·판정·NG 이력을 모두 비운다) */
+function skipAnswer(answers: InspectionAnswers, itemId: number): InspectionAnswers {
+  return {
+    ...answers,
+    [itemId]: { skipped: true },
+  };
+}
+
 function nowStamp() {
   return dayjs().format('YYYY-MM-DDTHH:mm:ss');
+}
+
+/** 측정값 입력: 숫자·소수점·맨 앞 마이너스만 허용 (한글/영문 제거) */
+function sanitizeNumberInput(raw: string) {
+  const cleaned = raw.replace(/[^\d.-]/g, '');
+  const negative = cleaned.startsWith('-');
+  const unsigned = (negative ? cleaned.slice(1) : cleaned).replace(/-/g, '');
+  const dot = unsigned.indexOf('.');
+  const normalized =
+    dot === -1
+      ? unsigned
+      : `${unsigned.slice(0, dot + 1)}${unsigned.slice(dot + 1).replace(/\./g, '')}`;
+  return negative ? `-${normalized}` : normalized;
 }
 
 /** OK/NG 버튼 선택 시 배열 슬롯(OK/NG 좌표)이 있으면 slotIndex도 함께 맞춤 */
@@ -298,12 +328,16 @@ export function InspectionFillForm({
     if (!ngOpen) return;
     const item = items.find((entry) => entry.id === ngOpen.itemId);
     if (!item) return;
+    const itemId = item.id;
+    const occurredAt = ngOpen.occurredAt;
 
-    const nextAnswers: InspectionAnswers = {
-      ...answers,
-      [item.id]: { ...answers[item.id], ngAction: action, ngOccurredAt: ngOpen.occurredAt },
-    };
-    onChange(nextAnswers);
+    onChange((prev) => {
+      if (prev[itemId]?.skipped) return prev;
+      return {
+        ...prev,
+        [itemId]: { ...prev[itemId], ngAction: action, ngOccurredAt: occurredAt },
+      };
+    });
     setNgOpen(null);
 
     // 검사 종료 및 부적합 등록: 남은 항목과 무관하게 바로 검사를 종료(완료 확인 화면)
@@ -335,9 +369,12 @@ export function InspectionFillForm({
   /** 현재 항목의 입력값을 지운다 */
   const clearCurrentAnswer = () => {
     if (!current) return;
-    const nextAnswers = { ...answers };
-    delete nextAnswers[current.id];
-    onChange(nextAnswers);
+    const itemId = current.id;
+    onChange((prev) => {
+      const nextAnswers = { ...prev };
+      delete nextAnswers[itemId];
+      return nextAnswers;
+    });
   };
 
   /** 하단 '재검사': 지울 입력값이 있으면 사유를 먼저 받는다 */
@@ -376,9 +413,17 @@ export function InspectionFillForm({
 
   const updateCurrent = (patch: Partial<InspectionAnswer>) => {
     if (!current || locked) return;
+    const itemId = current.id;
     // 편집 중에는 값이 채워져도 잠기지 않게 한다
-    setEditableId(current.id);
-    onChange(patchAnswer(answers, current.id, patch));
+    setEditableId(itemId);
+    // answersRef 기준으로 갱신해, SKIP 직후 늦게 도착한 입력으로 NG 가 덮이지 않게 한다
+    onChange((prev) => patchAnswer(prev, itemId, patch));
+  };
+
+  const skipCurrent = () => {
+    if (!current?.skippable) return;
+    const itemId = current.id;
+    onChange((prev) => skipAnswer(prev, itemId));
   };
 
   /** 정상(OK) 선택 시 '자동 다음 항목'이 켜져 있으면 잠시 후 다음 항목으로 */
@@ -431,9 +476,10 @@ export function InspectionFillForm({
     current.inputType === 'NUMBER'
       ? judgeNumberDetail(current, answer?.value ?? '', unitSlotIndex)
       : null;
-  const effectiveJudgment =
-    answer?.judgment ??
-    (numberDetail && numberDetail.result !== 'EMPTY' ? numberDetail.result : null);
+  const effectiveJudgment = answer?.skipped
+    ? null
+    : (answer?.judgment ??
+      (numberDetail && numberDetail.result !== 'EMPTY' ? numberDetail.result : null));
 
   const isJudgmentType =
     current.inputType === 'OK_NG' ||
@@ -629,33 +675,45 @@ export function InspectionFillForm({
           )}
 
           <fieldset
-            disabled={locked}
+            disabled={locked || Boolean(answer?.skipped)}
             className={cn(
               'm-0 min-w-0 space-y-3 border-0 p-0 md:space-y-5',
-              locked && 'opacity-60',
+              (locked || answer?.skipped) && 'opacity-60',
             )}
           >
-            {current.inputType === 'NUMBER' && (
+            {answer?.skipped ? (
+              <div className="rounded-2xl bg-[#f5f6f7] px-4 py-6 text-center md:py-8">
+                <p className="text-2xl font-bold tracking-wide text-[#5f6368] md:text-4xl">SKIP</p>
+                <p className="mt-2 text-sm text-[#8b8f96] md:text-base">
+                  이 항목은 SKIP 처리되었습니다
+                </p>
+              </div>
+            ) : null}
+            {!answer?.skipped && current.inputType === 'NUMBER' && (
               <>
                 <section className="space-y-2">
                   <p className="text-sm font-bold text-[#1f1f1f] md:text-lg">측정값</p>
-                  <label className="flex min-h-[72px] items-center justify-between gap-3 rounded-2xl border-2 border-[#1f1f1f] bg-white px-4 py-3 md:min-h-[104px] md:px-6 md:py-4">
-                    <span className="shrink-0 text-sm text-[#9aa0a6] md:text-lg">
-                      {answer?.value ? '측정값' : '탭하여 키패드 열기'}
-                    </span>
+                  <label className="flex min-h-[72px] items-center rounded-2xl border-2 border-[#1f1f1f] bg-white px-4 py-3 md:min-h-[104px] md:px-6 md:py-4">
                     <input
                       value={answer?.value ?? ''}
                       onChange={(e) => {
-                        const value = e.target.value;
+                        const value = sanitizeNumberInput(e.target.value);
                         const judged = judgeNumberDetail(current, value, unitSlotIndex);
                         updateCurrent({
                           value,
                           judgment: judged.result === 'EMPTY' ? null : judged.result,
                         });
                       }}
+                      onBeforeInput={(e) => {
+                        const data = 'data' in e && typeof e.data === 'string' ? e.data : '';
+                        if (data && /[^\d.-]/.test(data)) e.preventDefault();
+                      }}
                       inputMode="decimal"
-                      className="w-full max-w-[60%] bg-transparent text-right text-3xl font-bold text-[#1f1f1f] outline-none md:text-5xl"
-                      placeholder="0"
+                      pattern="[0-9.-]*"
+                      lang="en"
+                      autoComplete="off"
+                      className="w-full bg-transparent text-left text-3xl font-bold text-[#1f1f1f] outline-none placeholder:text-[#9aa0a6] md:text-5xl"
+                      placeholder="탭하여 키패드 열기"
                     />
                   </label>
 
@@ -684,7 +742,7 @@ export function InspectionFillForm({
               </>
             )}
 
-            {showChoiceSlots && (
+            {!answer?.skipped && showChoiceSlots && (
               <div className="grid grid-cols-2 gap-2 md:gap-4">
                 {judgmentSlots.map((slot) => {
                   const multiCheck = current.inputType === 'CHECK';
@@ -735,7 +793,8 @@ export function InspectionFillForm({
               </div>
             )}
 
-            {(current.inputType === 'TEXT' || current.inputType === 'MIXED') &&
+            {!answer?.skipped &&
+              (current.inputType === 'TEXT' || current.inputType === 'MIXED') &&
               current.array &&
               (current.slots?.length ?? 0) > 0 && (
                 <div className="space-y-2">
@@ -765,7 +824,9 @@ export function InspectionFillForm({
                 </div>
               )}
 
-            {(current.inputType === 'TEXT' || current.inputType === 'MIXED') && !current.array && (
+            {!answer?.skipped &&
+              (current.inputType === 'TEXT' || current.inputType === 'MIXED') &&
+              !current.array && (
               <label className="flex min-h-[72px] items-center rounded-2xl border border-[#e8eaed] bg-white px-4 md:min-h-[104px] md:px-6">
                 <input
                   value={answer?.value ?? ''}
@@ -776,7 +837,7 @@ export function InspectionFillForm({
               </label>
             )}
 
-            {showOkNg && (
+            {!answer?.skipped && showOkNg && (
               <div className="grid grid-cols-2 gap-2 md:gap-4">
                 <button
                   type="button"
@@ -833,9 +894,8 @@ export function InspectionFillForm({
                   type="button"
                   onClick={() => {
                     // 해당 항목 답변을 지워 다시 입력 가능하게 한다
-                    const next = { ...answers };
-                    delete next[current.id];
-                    onChange(next);
+                    clearCurrentAnswer();
+                    setEditableId(current.id);
                   }}
                   className="h-9 shrink-0 rounded-lg border border-[#d8dce3] bg-white px-3 text-sm font-semibold text-[#1f1f1f] md:h-11 md:text-base"
                 >
@@ -845,12 +905,7 @@ export function InspectionFillForm({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  onChange({
-                    ...answers,
-                    [current.id]: { skipped: true },
-                  });
-                }}
+                onClick={skipCurrent}
                 className="h-12 w-full rounded-xl bg-[#f5f6f7] text-sm font-bold text-[#5f6368] md:h-16 md:rounded-2xl md:text-lg"
               >
                 이 항목 SKIP

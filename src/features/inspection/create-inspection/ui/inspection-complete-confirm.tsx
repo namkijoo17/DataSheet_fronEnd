@@ -88,7 +88,9 @@ export function InspectionCompleteConfirm({
   const summary = useMemo(() => summarizeResults(rows), [rows]);
   const statusOk = summary.ng === 0;
   const highlighted = rows.filter((row) => row.highlightNg);
-  const numberRows = rows.filter((row) => row.measured != null && row.judgment !== 'SKIP');
+  const numberRows = rows.filter(
+    (row) => row.measured != null && row.judgment !== 'SKIP' && row.measured !== 'SKIP',
+  );
   const previewRows = showAll
     ? rows
     : [...highlighted, ...numberRows.filter((r) => !r.highlightNg)].slice(

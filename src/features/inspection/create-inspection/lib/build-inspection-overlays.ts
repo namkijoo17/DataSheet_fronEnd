@@ -115,13 +115,30 @@ function overlayForInspectionItem(
   if (!answer) return [];
   const marks: InspectionOverlay[] = [];
 
-  // SKIP 으로 표시한 항목은 칸에 'SKIP' 을 적는다 (배열 항목은 첫 칸)
+  // SKIP 으로 표시한 항목은 칸에 'SKIP' 을 적는다.
+  // 배열(OK/NG 칸)이면 NG 칸이 아닌 쪽(가능하면 OK)에 적어서 NG 로 오인되지 않게 한다.
   if (answer.skipped) {
-    const firstSlot = item.array ? (item.slots ?? [])[0] : null;
+    const slots = item.slots ?? [];
+    const skipSlot = item.array
+      ? slots.find((slot) => {
+          const label = slot.label.toUpperCase();
+          return (
+            label.includes('OK') ||
+            label.includes('양') ||
+            label === 'O' ||
+            (!label.includes('NG') && !slot.label.includes('불') && label !== 'X')
+          );
+        }) ??
+        slots.find((slot) => {
+          const label = slot.label.toUpperCase();
+          return !label.includes('NG') && !slot.label.includes('불') && label !== 'X';
+        }) ??
+        null
+      : null;
     pushMark(
       marks,
       `item-${item.id}-skip`,
-      regionOf(firstSlot ?? item, detail),
+      regionOf(skipSlot ?? item, detail),
       'text',
       'SKIP',
     );
@@ -438,7 +455,7 @@ export function buildInspectionResultRows(params: {
           label: item.label,
           standard: formatStandard(item, unitSlotIndex),
           specDescription: item.specDescription?.trim() || null,
-          measured: null,
+          measured: 'SKIP',
           finalValue: 'SKIP',
           judgment: 'SKIP' as const,
           highlightNg: false,
