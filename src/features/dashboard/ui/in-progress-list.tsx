@@ -1,3 +1,6 @@
+'use client';
+
+import { useState } from 'react';
 import Link from 'next/link';
 
 import type { InProgressInspection } from '../model/mock-data';
@@ -6,9 +9,38 @@ type InProgressListProps = {
   items: InProgressInspection[];
   loading?: boolean;
   errorMessage?: string | null;
+  /** 진행 중·보류 검사 삭제 */
+  onDelete?: (inspectionId: number) => Promise<void>;
 };
 
-export function InProgressList({ items, loading = false, errorMessage }: InProgressListProps) {
+export function InProgressList({
+  items,
+  loading = false,
+  errorMessage,
+  onDelete,
+}: InProgressListProps) {
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const handleDelete = async (item: InProgressInspection) => {
+    if (!onDelete || deletingId != null) return;
+    const label = item.onHold ? '보류 중인 검사' : '진행 중인 검사';
+    if (
+      !window.confirm(
+        `${label}를 삭제할까요?\n기번: ${item.id}\n삭제하면 입력한 내용도 함께 사라집니다.`,
+      )
+    ) {
+      return;
+    }
+    setDeletingId(item.inspectionId);
+    try {
+      await onDelete(item.inspectionId);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : '검사를 삭제하지 못했습니다.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-bold text-[#1f1f1f] md:text-xl">
@@ -29,10 +61,11 @@ export function InProgressList({ items, loading = false, errorMessage }: InProgr
             item.totalCount > 0
               ? Math.round((item.completedCount / item.totalCount) * 100)
               : 0;
+          const deleting = deletingId === item.inspectionId;
 
           return (
             <li
-              key={item.id}
+              key={item.inspectionId}
               className={[
                 index > 0 ? 'border-t border-[#eceef1]' : '',
                 'px-4 py-4 md:px-5',
@@ -74,12 +107,24 @@ export function InProgressList({ items, loading = false, errorMessage }: InProgr
                   </div>
                 </div>
 
-                <Link
-                  href={item.href ?? `/inspections/${item.id}`}
-                  className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-[#1f1f1f] bg-white px-4 text-sm font-semibold text-[#1f1f1f] transition-colors hover:bg-[#f5f6f7] md:h-12 md:px-5 md:text-base"
-                >
-                  {item.onHold ? '보류 이어하기' : '이어하기'}
-                </Link>
+                <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+                  {onDelete && (
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => void handleDelete(item)}
+                      className="inline-flex h-11 items-center justify-center rounded-xl border border-[#f1c0c0] bg-white px-4 text-sm font-semibold text-[#b91c1c] transition-colors hover:bg-[#fef2f2] disabled:opacity-50 md:h-12 md:px-5 md:text-base"
+                    >
+                      {deleting ? '삭제 중…' : '삭제'}
+                    </button>
+                  )}
+                  <Link
+                    href={item.href ?? `/inspections/${item.inspectionId}`}
+                    className="inline-flex h-11 items-center justify-center rounded-xl border border-[#1f1f1f] bg-white px-4 text-sm font-semibold text-[#1f1f1f] transition-colors hover:bg-[#f5f6f7] md:h-12 md:px-5 md:text-base"
+                  >
+                    {item.onHold ? '보류 이어하기' : '이어하기'}
+                  </Link>
+                </div>
               </div>
             </li>
           );

@@ -7,6 +7,7 @@ export {
   completedInspectionsQueryKey,
 } from './model/use-inspections';
 export {
+  discardInspection,
   fetchInspectionDetail,
   fetchInspectionFileBlob,
 } from './api/inspection-api';
