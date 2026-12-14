@@ -85,6 +85,7 @@ type FormState = {
   allowNegative: boolean;
   required: boolean;
   skippable: boolean;
+  advanceOnOk: boolean;
   specDescription: string;
   pdfPage: number;
   posX: number;
@@ -112,6 +113,7 @@ function emptyForm(): FormState {
     allowNegative: false,
     required: true,
     skippable: false,
+    advanceOnOk: true,
     specDescription: '',
     pdfPage: 1,
     posX: 40,
@@ -183,6 +185,7 @@ function fromItem(item: DatasheetItem, siblings: DatasheetItem[]): FormState {
     allowNegative: item.allowNegative,
     required: item.required,
     skippable: item.skippable,
+    advanceOnOk: item.advanceOnOk !== false,
     specDescription: item.specDescription ?? '',
     pdfPage: item.pdfPage,
     posX: item.posX,
@@ -459,6 +462,7 @@ export const DatasheetItemEditor = forwardRef<
       allowNegative: form.allowNegative,
       required: form.required,
       skippable: form.skippable,
+      advanceOnOk: form.advanceOnOk,
       specDescription: form.specDescription.trim() || null,
       pdfPage: form.pdfPage,
       posX: form.posX,
@@ -576,6 +580,11 @@ export const DatasheetItemEditor = forwardRef<
             label="스킵 가능"
             checked={form.skippable}
             onChange={(v) => update('skippable', v)}
+          />
+          <Toggle
+            label="다음 항목 자동"
+            checked={form.advanceOnOk}
+            onChange={(v) => update('advanceOnOk', v)}
           />
           <Toggle
             label="음수 허용"

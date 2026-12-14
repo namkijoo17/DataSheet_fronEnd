@@ -177,7 +177,6 @@ export function InspectionFillForm({
   const [rawIndex, setIndex] = useState(0);
   const [positioned, setPositioned] = useState(!startAtFirstUnanswered);
   const [jumpOpen, setJumpOpen] = useState(false);
-  const [autoNext] = useState(true);
   /** NG 발생 팝업 (해당 항목과 발생 시각) */
   const [ngOpen, setNgOpen] = useState<{ itemId: number; occurredAt: string } | null>(null);
   /** 재검사 사유 입력 팝업 */
@@ -202,6 +201,16 @@ export function InspectionFillForm({
     return map;
   });
   const onRecheckResultRef = useRef(onRecheckResult);
+  /** 숫자 항목: 범위 안 입력이 잠깐 멈추면 다음으로 넘기기 위한 타이머 */
+  const numberAdvanceTimer = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (numberAdvanceTimer.current != null) {
+        window.clearTimeout(numberAdvanceTimer.current);
+        numberAdvanceTimer.current = null;
+      }
+    };
+  }, [rawIndex]);
   useEffect(() => {
     onRecheckResultRef.current = onRecheckResult;
   });
@@ -426,13 +435,34 @@ export function InspectionFillForm({
     onChange((prev) => skipAnswer(prev, itemId));
   };
 
-  /** 정상(OK) 선택 시 '자동 다음 항목'이 켜져 있으면 잠시 후 다음 항목으로 */
+  /** 이 항목이 '다음 항목 자동'으로 설정돼 있으면 잠시 후 다음 항목으로 */
   const advanceIfAuto = () => {
-    if (!autoNext) return;
+    if (current?.advanceOnOk === false) return;
     if (index >= items.length - 1) return;
     window.setTimeout(() => {
       setIndex((i) => Math.min(i + 1, items.length - 1));
     }, 180);
+  };
+
+  /**
+   * 숫자 항목: 범위 안(OK)이고 '다음 항목 자동'이면, 입력이 멈춘 뒤 다음으로.
+   * 바로 넘기면 12.5를 치는 도중 1에서 넘어가므로, 마지막 입력 후 잠깐 기다린다.
+   */
+  const scheduleNumberAdvance = (raw: string, result: 'OK' | 'NG' | 'EMPTY') => {
+    if (numberAdvanceTimer.current != null) {
+      window.clearTimeout(numberAdvanceTimer.current);
+      numberAdvanceTimer.current = null;
+    }
+    const ready =
+      result === 'OK' &&
+      current?.advanceOnOk !== false &&
+      index < items.length - 1 &&
+      !/[.-]$/.test(raw);
+    if (!ready) return;
+    numberAdvanceTimer.current = window.setTimeout(() => {
+      numberAdvanceTimer.current = null;
+      setIndex((i) => Math.min(i + 1, items.length - 1));
+    }, 450);
   };
 
   if (isPending) {
@@ -703,6 +733,7 @@ export function InspectionFillForm({
                           value,
                           judgment: judged.result === 'EMPTY' ? null : judged.result,
                         });
+                        if (!locked) scheduleNumberAdvance(value, judged.result);
                       }}
                       onBeforeInput={(e) => {
                         const data = 'data' in e && typeof e.data === 'string' ? e.data : '';
@@ -764,11 +795,13 @@ export function InspectionFillForm({
                           const anyChecked = Object.values(nextValues).some((v) =>
                             Boolean(v?.trim()),
                           );
+                          const turningOn = !answer?.slotValues?.[slot.slotIndex]?.trim();
                           updateCurrent({
                             slotValues: nextValues,
                             slotIndex: null,
                             judgment: anyChecked ? 'OK' : null,
                           });
+                          if (turningOn) advanceIfAuto();
                           return;
                         }
                         const isNg =

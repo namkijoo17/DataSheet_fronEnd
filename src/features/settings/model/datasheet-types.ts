@@ -49,6 +49,8 @@ export type DatasheetItem = {
   allowNegative: boolean;
   required: boolean;
   skippable: boolean;
+  /** OK 판정 시 다음 항목으로 자동 이동. 없으면 기존처럼 넘어간다. */
+  advanceOnOk?: boolean;
   formula: string | null;
   /** 규격/방법 안내 */
   specDescription: string | null;
@@ -130,6 +132,8 @@ export type DatasheetItemUpsert = {
   allowNegative: boolean;
   required: boolean;
   skippable: boolean;
+  /** OK 판정 시 다음 항목으로 자동 이동 */
+  advanceOnOk: boolean;
   formula?: string | null;
   specDescription?: string | null;
   sortOrder?: number | null;
