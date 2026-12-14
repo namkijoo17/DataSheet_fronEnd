@@ -224,6 +224,9 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
                 </p>
                 <p className="mt-1 text-xs text-[#1f1f1f]">
                   처리 <span className="font-bold">{entry.actionTitle}</span>
+                  {entry.reason ? (
+                    <span className="text-[#8b8f96]"> · 사유 {entry.reason}</span>
+                  ) : null}
                   <span className="text-[#8b8f96]"> · 발생 {formatDateTime(entry.occurredAt)}</span>
                 </p>
               </li>

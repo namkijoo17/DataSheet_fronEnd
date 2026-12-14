@@ -18,6 +18,8 @@ export type InspectionAnswer = {
   ngAction?: NgAction | null;
   /** NG 발생 시각 (yyyy-MM-ddTHH:mm:ss) */
   ngOccurredAt?: string | null;
+  /** NG 팝업에서 고른 사유 */
+  ngReason?: string | null;
 };
 
 export type InspectionAnswers = Record<number, InspectionAnswer>;

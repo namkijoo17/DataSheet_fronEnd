@@ -32,6 +32,8 @@ export type InspectionAnswerPayload = {
   ngAction: NgAction | null;
   /** yyyy-MM-ddTHH:mm:ss */
   ngOccurredAt: string | null;
+  /** NG 팝업에서 고른 사유 */
+  ngReason: string | null;
 };
 
 export type InspectionAnswerResponse = InspectionAnswerPayload & {

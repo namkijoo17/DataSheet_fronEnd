@@ -58,6 +58,7 @@ export function toAnswerPayload(
     slotValues: answer?.slotValues ?? {},
     ngAction: answer?.ngAction ?? null,
     ngOccurredAt: answer?.ngOccurredAt ?? null,
+    ngReason: answer?.ngReason ?? null,
   };
 }
 
@@ -81,6 +82,7 @@ export function fromAnswersResponse(
         answer.skipped || Object.keys(slotValues).length === 0 ? undefined : slotValues,
       ngAction: answer.skipped ? null : answer.ngAction,
       ngOccurredAt: answer.skipped ? null : answer.ngOccurredAt,
+      ngReason: answer.skipped ? null : answer.ngReason,
     };
   }
   return result;

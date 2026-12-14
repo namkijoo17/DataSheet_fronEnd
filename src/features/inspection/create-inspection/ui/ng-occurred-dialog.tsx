@@ -11,23 +11,29 @@ type NgOccurredDialogProps = {
   info: NgEventInfo;
   /** 발생 시각 (yyyy-MM-dd HH:mm:ss) */
   occurredAt: string;
+  /** 이 항목에 설정된 NG 사유. 비어 있으면 사유를 묻지 않는다. */
+  reasons?: string[];
   /** 선택할 수 없는 처리 방법 (예: 이미 재검증한 항목의 '재검증') */
   disabledActions?: NgAction[];
   saving?: boolean;
   onRecheck: () => void;
-  onConfirm: (action: NgAction) => void;
+  onConfirm: (action: NgAction, reason: string | null) => void;
 };
 
 export function NgOccurredDialog({
   info,
   occurredAt,
+  reasons = [],
   disabledActions = [],
   saving = false,
   onRecheck,
   onConfirm,
 }: NgOccurredDialogProps) {
   const [selected, setSelected] = useState<NgAction>('CONTINUE');
+  const [reason, setReason] = useState<string | null>(null);
   const timeLabel = occurredAt.split(' ')[1] ?? occurredAt;
+  const needsReason = reasons.length > 0;
+  const reasonMissing = needsReason && !reason;
 
   return (
     <div
@@ -57,6 +63,35 @@ export function NgOccurredDialog({
             />
             <Cell label="발생시간" value={occurredAt} className="col-span-2" />
           </dl>
+
+          {needsReason && (
+            <>
+              <h3 className="mt-5 text-base font-bold text-[#1f1f1f] md:text-lg">NG 사유</h3>
+              <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="NG 사유">
+                {reasons.map((option) => {
+                  const active = reason === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={saving}
+                      onClick={() => setReason(option)}
+                      className={cn(
+                        'h-10 rounded-full border px-4 text-sm font-semibold transition-colors disabled:opacity-40',
+                        active
+                          ? 'border-[#3c3c3c] bg-[#3c3c3c] text-white'
+                          : 'border-[#d8dce3] bg-white text-[#1f1f1f] hover:bg-[#fafafa]',
+                      )}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           {/* 처리 방법 */}
           <h3 className="mt-5 text-base font-bold text-[#1f1f1f] md:text-lg">처리 방법 선택</h3>
@@ -114,8 +149,8 @@ export function NgOccurredDialog({
             </button>
             <button
               type="button"
-              onClick={() => onConfirm(selected)}
-              disabled={saving || disabledActions.includes(selected)}
+              onClick={() => onConfirm(selected, reason)}
+              disabled={saving || reasonMissing || disabledActions.includes(selected)}
               className="h-14 rounded-2xl bg-[#3c3c3c] text-base font-bold text-white disabled:opacity-40"
             >
               선택 확정

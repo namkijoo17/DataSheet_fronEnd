@@ -86,6 +86,7 @@ type FormState = {
   required: boolean;
   skippable: boolean;
   advanceOnOk: boolean;
+  ngReasons: string[];
   specDescription: string;
   pdfPage: number;
   posX: number;
@@ -114,6 +115,7 @@ function emptyForm(): FormState {
     required: true,
     skippable: false,
     advanceOnOk: true,
+    ngReasons: [],
     specDescription: '',
     pdfPage: 1,
     posX: 40,
@@ -186,6 +188,7 @@ function fromItem(item: DatasheetItem, siblings: DatasheetItem[]): FormState {
     required: item.required,
     skippable: item.skippable,
     advanceOnOk: item.advanceOnOk !== false,
+    ngReasons: item.ngReasons ?? [],
     specDescription: item.specDescription ?? '',
     pdfPage: item.pdfPage,
     posX: item.posX,
@@ -463,6 +466,7 @@ export const DatasheetItemEditor = forwardRef<
       required: form.required,
       skippable: form.skippable,
       advanceOnOk: form.advanceOnOk,
+      ngReasons: form.ngReasons.map((reason) => reason.trim()).filter(Boolean),
       specDescription: form.specDescription.trim() || null,
       pdfPage: form.pdfPage,
       posX: form.posX,
@@ -591,6 +595,50 @@ export const DatasheetItemEditor = forwardRef<
             checked={form.allowNegative}
             onChange={(v) => update('allowNegative', v)}
           />
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-[#e8eaed] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-[#1f1f1f]">NG 사유</p>
+            <button
+              type="button"
+              onClick={() =>
+                setForm((prev) => ({ ...prev, ngReasons: [...prev.ngReasons, ''] }))
+              }
+              className="text-xs font-semibold text-[#1f1f1f]"
+            >
+              추가
+            </button>
+          </div>
+          <p className="text-xs text-[#8b8f96]">
+            NG가 되면 이 목록에서 사유를 고릅니다. 비우면 사유를 묻지 않습니다.
+          </p>
+          {form.ngReasons.map((reason, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <Input
+                value={reason}
+                maxLength={100}
+                placeholder="예: 치수 초과"
+                onChange={(e) => {
+                  const next = [...form.ngReasons];
+                  next[index] = e.target.value;
+                  update('ngReasons', next);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    'ngReasons',
+                    form.ngReasons.filter((_, i) => i !== index),
+                  )
+                }
+                className="shrink-0 text-xs font-semibold text-[#8b8f96]"
+              >
+                삭제
+              </button>
+            </div>
+          ))}
         </div>
 
         {(form.inputType === 'NUMBER' || form.unit) && (

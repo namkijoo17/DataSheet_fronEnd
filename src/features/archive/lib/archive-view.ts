@@ -18,6 +18,7 @@ import { formatDateTime } from './result-file';
 export type NgHistoryEntry = {
   itemId: number;
   actionTitle: string;
+  reason: string | null;
   occurredAt: string | null;
   info: ReturnType<typeof buildNgEventInfo>;
 };
@@ -46,6 +47,7 @@ export function buildArchiveView(detail: InspectionDetailResponse, items: Datash
           actionTitle:
             NG_ACTION_OPTIONS.find((option) => option.id === answer.ngAction)?.title ??
             answer.ngAction,
+          reason: answer.ngReason ?? null,
           occurredAt: answer.ngOccurredAt ?? null,
           info: buildNgEventInfo(item, answer, unitSlotIndex),
         },
@@ -102,6 +104,7 @@ export function buildItemRows(params: {
       row.judgment,
       ng?.actionTitle ?? null,
       ng?.occurredAt ? formatDateTime(ng.occurredAt) : null,
+      ng?.reason ?? null,
       rechecks.length > 0 ? joined((recheck) => recheck.reason) : null,
       rechecks.length > 0 ? joined((recheck) => recheck.previousSummary) : null,
       rechecks.length > 0 ? joined((recheck) => recheck.afterSummary) : null,

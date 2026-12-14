@@ -51,6 +51,8 @@ export type DatasheetItem = {
   skippable: boolean;
   /** OK 판정 시 다음 항목으로 자동 이동. 없으면 기존처럼 넘어간다. */
   advanceOnOk?: boolean;
+  /** NG 팝업에서 고를 사유 */
+  ngReasons?: string[];
   formula: string | null;
   /** 규격/방법 안내 */
   specDescription: string | null;
@@ -134,6 +136,8 @@ export type DatasheetItemUpsert = {
   skippable: boolean;
   /** OK 판정 시 다음 항목으로 자동 이동 */
   advanceOnOk: boolean;
+  /** NG 팝업에서 고를 사유. 비어 있으면 사유를 묻지 않는다. */
+  ngReasons: string[];
   formula?: string | null;
   specDescription?: string | null;
   sortOrder?: number | null;

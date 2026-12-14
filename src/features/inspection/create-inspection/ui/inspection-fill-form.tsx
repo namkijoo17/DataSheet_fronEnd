@@ -97,6 +97,7 @@ function patchAnswer(
       skipped: false,
       ngAction: null,
       ngOccurredAt: null,
+      ngReason: null,
     },
   };
 }
@@ -333,7 +334,7 @@ export function InspectionFillForm({
     proceed();
   };
 
-  const handleNgConfirm = (action: NgAction) => {
+  const handleNgConfirm = (action: NgAction, reason: string | null) => {
     if (!ngOpen) return;
     const item = items.find((entry) => entry.id === ngOpen.itemId);
     if (!item) return;
@@ -344,7 +345,12 @@ export function InspectionFillForm({
       if (prev[itemId]?.skipped) return prev;
       return {
         ...prev,
-        [itemId]: { ...prev[itemId], ngAction: action, ngOccurredAt: occurredAt },
+        [itemId]: {
+          ...prev[itemId],
+          ngAction: action,
+          ngOccurredAt: occurredAt,
+          ngReason: reason,
+        },
       };
     });
     setNgOpen(null);
@@ -1045,6 +1051,7 @@ export function InspectionFillForm({
           key={`${ngOpen.itemId}-${ngOpen.occurredAt}`}
           info={buildNgEventInfo(ngItem, answers[ngItem.id], unitSlotIndex)}
           occurredAt={ngOpen.occurredAt.replace('T', ' ')}
+          reasons={ngItem.ngReasons ?? []}
           disabledActions={recheckedIds.has(ngItem.id) ? ['RECHECK'] : []}
           onRecheck={handleNgRecheck}
           onConfirm={handleNgConfirm}

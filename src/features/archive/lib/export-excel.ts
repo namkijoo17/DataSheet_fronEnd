@@ -108,12 +108,13 @@ export const ITEM_SHEET_HEADERS = [
   '판정',
   'NG 처리',
   'NG 발생 시각',
+  'NG 사유',
   '재검사 사유',
   '재검사 이전 값',
   '재검사 이후 값',
 ];
 
-const ITEM_SHEET_WIDTHS = [30, 24, 16, 14, 8, 8, 12, 12, 7, 28, 26, 16, 16, 9, 24, 17, 24, 22, 22];
+const ITEM_SHEET_WIDTHS = [30, 24, 16, 14, 8, 8, 12, 12, 7, 28, 26, 16, 16, 9, 24, 17, 20, 24, 22, 22];
 
 /** 판정 열 번호(0부터) */
 const ITEM_SHEET_JUDGMENT_COLUMN = 13;
