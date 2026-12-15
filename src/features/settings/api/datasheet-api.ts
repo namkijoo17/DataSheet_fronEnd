@@ -65,13 +65,10 @@ export function updateDatasheetItem(
   itemId: number,
   body: DatasheetItemUpsert,
 ) {
-  return apiClient<DatasheetItem>(
-    `/api/datasheets/${datasheetId}/items/${itemId}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    },
-  );
+  return apiClient<DatasheetItem>(`/api/datasheets/${datasheetId}/items/${itemId}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
 }
 
 export function deleteDatasheetItem(datasheetId: number, itemId: number) {
@@ -80,17 +77,11 @@ export function deleteDatasheetItem(datasheetId: number, itemId: number) {
   });
 }
 
-export function reorderDatasheetItems(
-  datasheetId: number,
-  itemIds: number[],
-) {
-  return apiClient<DatasheetDetail>(
-    `/api/datasheets/${datasheetId}/items-order`,
-    {
-      method: 'PUT',
-      body: JSON.stringify({ itemIds }),
-    },
-  );
+export function reorderDatasheetItems(datasheetId: number, itemIds: number[]) {
+  return apiClient<DatasheetDetail>(`/api/datasheets/${datasheetId}/items-order`, {
+    method: 'PUT',
+    body: JSON.stringify({ itemIds }),
+  });
 }
 
 export function updateDatasheetItemPosition(
@@ -98,13 +89,10 @@ export function updateDatasheetItemPosition(
   itemId: number,
   body: DatasheetPdfPosition,
 ) {
-  return apiClient<DatasheetItem>(
-    `/api/datasheets/${datasheetId}/items/${itemId}/position`,
-    {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    },
-  );
+  return apiClient<DatasheetItem>(`/api/datasheets/${datasheetId}/items/${itemId}/position`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
 }
 
 export function updateDatasheetSlotPosition(

@@ -12,7 +12,7 @@ import {
 } from '@/features/inspection/create-inspection';
 import type { DatasheetItem } from '@/features/settings';
 
-import type { Cell } from './export-excel';
+import { INSPECTION_META_LABELS, type InspectionExportColumn } from './export-excel';
 import { formatDateTime } from './result-file';
 
 export type NgHistoryEntry = {
@@ -69,45 +69,62 @@ export function inspectionModeTitle(mode: InspectionDetailResponse['mode']) {
   return INSPECTION_MODES.find((entry) => entry.id === mode)?.title ?? mode;
 }
 
-/** 검사 1건의 항목들을 엑셀 행으로 바꾼다 (항목 1개 = 1행, 요약 없이 항목 내용만) */
-export function buildItemRows(params: {
+/** 검사 1건을 엑셀 1행으로 만든다. 항목 값은 한 칸에 한 줄로 넣는다 */
+export function buildInspectionColumn(params: {
   detail: InspectionDetailResponse;
   view: ArchiveView;
   datasheetName: string;
   fileName: string;
-}): Cell[][] {
+}): InspectionExportColumn {
   const { detail, view, datasheetName, fileName } = params;
   const { basic, rows, ngHistory } = view;
   const ngByItem = new Map(ngHistory.map((entry) => [entry.itemId, entry]));
+  const labelCount = new Map<string, number>();
 
-  return rows.map((row, index) => {
-    const ng = ngByItem.get(row.itemId);
-    const rechecks = (detail.rechecks ?? []).filter((recheck) => recheck.itemId === row.itemId);
-    // 같은 항목을 여러 번 재검사했으면 한 칸에 줄바꿈으로 이어 붙인다
-    const joined = (pick: (recheck: (typeof rechecks)[number]) => string | null) =>
-      rechecks.map((recheck) => pick(recheck) ?? '-').join('\n');
+  const metaByLabel = new Map<string, string | null>([
+    ['파일명', fileName],
+    ['데이터시트', datasheetName],
+    ['검사 모드', inspectionModeTitle(detail.mode)],
+    ['기번', basic.serialNo],
+    ['유닛', basic.unit],
+    ['라인', basic.line],
+    ['검사일', basic.inspectDate],
+    ['검사자', basic.inspector],
+  ]);
 
-    return [
-      fileName,
-      datasheetName,
-      inspectionModeTitle(detail.mode),
-      basic.serialNo,
-      basic.unit,
-      basic.line,
-      basic.inspectDate,
-      basic.inspector,
-      index + 1,
-      row.label,
-      row.standard,
-      row.measured,
-      row.finalValue,
-      row.judgment,
-      ng?.actionTitle ?? null,
-      ng?.occurredAt ? formatDateTime(ng.occurredAt) : null,
-      ng?.reason ?? null,
-      rechecks.length > 0 ? joined((recheck) => recheck.reason) : null,
-      rechecks.length > 0 ? joined((recheck) => recheck.previousSummary) : null,
-      rechecks.length > 0 ? joined((recheck) => recheck.afterSummary) : null,
-    ];
-  });
+  return {
+    title: basic.serialNo?.trim() || fileName,
+    meta: INSPECTION_META_LABELS.map((label) => metaByLabel.get(label) ?? null),
+    items: rows.map((row) => {
+      const base = row.label.trim() || '항목';
+      const count = (labelCount.get(base) ?? 0) + 1;
+      labelCount.set(base, count);
+      const ng = ngByItem.get(row.itemId);
+      const rechecks = (detail.rechecks ?? []).filter((recheck) => recheck.itemId === row.itemId);
+      const parts = [oneLine(row.finalValue ?? row.measured)];
+      if (ng?.actionTitle) parts.push(oneLine(ng.actionTitle));
+      if (ng?.reason) parts.push(oneLine(ng.reason));
+      if (ng?.occurredAt) parts.push(formatDateTime(ng.occurredAt));
+      if (rechecks.length > 0) {
+        const history = rechecks
+          .map((recheck) => {
+            const change = `${oneLine(recheck.previousSummary) || '-'}→${oneLine(recheck.afterSummary) || '-'}`;
+            const reason = oneLine(recheck.reason);
+            return reason ? `${change}(${reason})` : change;
+          })
+          .join(' / ');
+        parts.push(`재검사 ${history}`);
+      }
+      return {
+        key: count === 1 ? base : `${base} (${count})`,
+        label: count === 1 ? base : `${base} (${count})`,
+        value: parts.filter(Boolean).join(' / ') || null,
+        judgment: row.judgment,
+      };
+    }),
+  };
+}
+
+function oneLine(value: string | null | undefined) {
+  return value?.replace(/\s*\n\s*/g, ' ').trim() ?? '';
 }

@@ -5,8 +5,8 @@ import {
 import { fetchDatasheetDetail, normalizeDatasheetItems } from '@/features/settings';
 import type { DatasheetDetail } from '@/features/settings/model/datasheet-types';
 
-import { buildArchiveView, buildItemRows } from './archive-view';
-import { buildItemsWorkbook, downloadWorkbook, type Cell } from './export-excel';
+import { buildArchiveView, buildInspectionColumn } from './archive-view';
+import { buildInspectionsWorkbook, downloadWorkbook } from './export-excel';
 
 const CONCURRENCY = 4;
 
@@ -26,7 +26,7 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise
 
 /**
  * 보관함의 검사들을 엑셀 1개로 내보낸다.
- * 검사마다 상세와 데이터시트 항목을 불러와 '항목 1개 = 1행'으로 이어 붙인다.
+ * 검사 1건은 1행이고, 같은 항목은 같은 열에 놓인다.
  */
 export async function exportInspectionsExcel(
   inspections: InspectionSummaryResponse[],
@@ -49,7 +49,7 @@ export async function exportInspectionsExcel(
     ]);
     const items = normalizeDatasheetItems(datasheet.items ?? []);
     const view = buildArchiveView(detail, items);
-    return buildItemRows({
+    return buildInspectionColumn({
       detail,
       view,
       datasheetName: datasheet.name,
@@ -57,6 +57,5 @@ export async function exportInspectionsExcel(
     });
   });
 
-  const rows: Cell[][] = chunks.flat();
-  await downloadWorkbook(buildItemsWorkbook(fileName, rows));
+  await downloadWorkbook(buildInspectionsWorkbook(fileName, chunks));
 }

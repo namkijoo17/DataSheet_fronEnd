@@ -45,10 +45,7 @@ async function readPdfPageSize(file: File) {
   }
 }
 
-export function DatasheetCreateDialog({
-  open,
-  onOpenChange,
-}: DatasheetCreateDialogProps) {
+export function DatasheetCreateDialog({ open, onOpenChange }: DatasheetCreateDialogProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
@@ -122,9 +119,7 @@ export function DatasheetCreateDialog({
       <DialogContent className="sm:max-w-md" showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>데이터시트 추가</DialogTitle>
-          <DialogDescription>
-            PDF와 이름만 입력하면 시트가 생성됩니다.
-          </DialogDescription>
+          <DialogDescription>PDF와 이름만 입력하면 시트가 생성됩니다.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-1">
@@ -154,9 +149,7 @@ export function DatasheetCreateDialog({
               }}
               className="cursor-pointer file:mr-3 file:rounded-md file:border-0 file:bg-[#eceef1] file:px-3 file:py-1.5 file:text-sm file:font-medium"
             />
-            {file && (
-              <p className="truncate text-xs text-[#8b8f96]">{file.name}</p>
-            )}
+            {file && <p className="truncate text-xs text-[#8b8f96]">{file.name}</p>}
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
@@ -170,11 +163,7 @@ export function DatasheetCreateDialog({
           >
             취소
           </Button>
-          <Button
-            type="button"
-            onClick={() => void handleSubmit()}
-            disabled={saving}
-          >
+          <Button type="button" onClick={() => void handleSubmit()} disabled={saving}>
             {saving ? '추가 중...' : '추가'}
           </Button>
         </DialogFooter>

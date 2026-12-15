@@ -9,8 +9,8 @@ import { fetchInspectionDetail, PART_NUMBER_SLOTS } from '@/features/inspection/
 import { normalizeDatasheetItems, useDatasheetDetail } from '@/features/settings';
 import { cn } from '@/shared/lib/utils';
 
-import { buildArchiveView, buildItemRows, inspectionModeTitle } from '../lib/archive-view';
-import { buildItemsWorkbook, downloadWorkbook, xlsxFileNameFrom } from '../lib/export-excel';
+import { buildArchiveView, buildInspectionColumn, inspectionModeTitle } from '../lib/archive-view';
+import { buildInspectionsWorkbook, downloadWorkbook, xlsxFileNameFrom } from '../lib/export-excel';
 import { downloadResultFile, formatDateTime, openResultFile } from '../lib/result-file';
 
 export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
@@ -76,10 +76,9 @@ export function ArchiveDetail({ inspectionId }: { inspectionId: number }) {
     try {
       const excelName = xlsxFileNameFrom(fileName);
       await downloadWorkbook(
-        buildItemsWorkbook(
-          excelName,
-          buildItemRows({ detail, view, datasheetName: datasheet.name, fileName }),
-        ),
+        buildInspectionsWorkbook(excelName, [
+          buildInspectionColumn({ detail, view, datasheetName: datasheet.name, fileName }),
+        ]),
       );
     } catch (error) {
       window.alert(error instanceof Error ? error.message : '엑셀 파일을 만들지 못했습니다.');
