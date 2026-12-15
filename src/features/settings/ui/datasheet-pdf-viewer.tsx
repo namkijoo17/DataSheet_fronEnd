@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Minus, Plus } from 'lucide-react';
 import { getDocument, type PDFDocumentProxy } from 'pdfjs-dist';
 
 import { fetchDatasheetFileBlob } from '../api/datasheet-api';
@@ -31,6 +31,10 @@ type DragState = {
   currentY: number;
 };
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const ZOOM_STEP = 0.25;
+
 export function DatasheetPdfViewer({
   datasheetId,
   selectedLabel,
@@ -40,8 +44,7 @@ export function DatasheetPdfViewer({
   onRegionDrawn,
   onDrawBlocked,
 }: DatasheetPdfViewerProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [pageCount, setPageCount] = useState(0);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
@@ -49,10 +52,12 @@ export function DatasheetPdfViewer({
     width: 0,
     height: 0,
   });
+  const [zoom, setZoom] = useState(MIN_ZOOM);
+  const [currentPage, setCurrentPage] = useState(1);
   const [drag, setDrag] = useState<DragState | null>(null);
 
   useEffect(() => {
-    const node = containerRef.current;
+    const node = scrollRef.current;
     if (!node) return;
 
     const updateSize = () => {
@@ -66,7 +71,33 @@ export function DatasheetPdfViewer({
     const observer = new ResizeObserver(updateSize);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [status]);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+
+    let wheelDelta = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      wheelDelta += event.deltaY;
+      if (Math.abs(wheelDelta) < 40) return;
+      const direction = wheelDelta < 0 ? 1 : -1;
+      wheelDelta = 0;
+      setZoom((current) => stepZoom(current, direction));
+    };
+
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [status]);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node || zoom <= MIN_ZOOM) return;
+    node.scrollTop = 0;
+    node.scrollLeft = 0;
+  }, [zoom, currentPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +118,8 @@ export function DatasheetPdfViewer({
         }
         setPdfDoc(doc);
         setPageCount(doc.numPages);
+        setCurrentPage(1);
+        setZoom(MIN_ZOOM);
         setStatus('ready');
       })
       .catch(() => {
@@ -111,10 +144,9 @@ export function DatasheetPdfViewer({
   }, [datasheetId]);
 
   useEffect(() => {
-    if (!selectedRegion) return;
-    const pageNode = pageRefs.current.get(selectedRegion.page);
-    pageNode?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [selectedRegion]);
+    if (!selectedRegion || pageCount < 1) return;
+    setCurrentPage(clamp(selectedRegion.page, 1, pageCount));
+  }, [selectedRegion, pageCount]);
 
   const draftRegion =
     drag == null
@@ -128,42 +160,117 @@ export function DatasheetPdfViewer({
         );
 
   return (
-    <div
-      ref={containerRef}
-      className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#e8eaed] bg-[#eceef1]"
-    >
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#e8eaed] bg-[#eceef1]">
       {status === 'loading' && <ViewerFallback label="문서를 불러오는 중..." />}
       {status === 'error' && (
         <ViewerFallback label="문서를 불러오지 못했습니다." />
       )}
 
-      {status === 'ready' && pdfDoc && viewerSize.width > 0 && (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-2">
-          {editMode && (
-            <p className="mb-2 shrink-0 text-center text-xs text-[#5f6368]">
+      {status === 'ready' && pdfDoc && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#e8eaed] bg-white px-2 py-1.5">
+          {editMode ? (
+            <p className="min-w-0 truncate text-xs text-[#5f6368]">
               {canDraw
-                ? 'PDF에서 드래그해 좌표 박스를 지정하세요.'
-                : '항목(또는 슬롯)을 선택한 뒤 드래그하세요.'}
+                ? '드래그해 좌표를 지정하세요.'
+                : '항목을 선택한 뒤 드래그하세요.'}
             </p>
+          ) : (
+            <span className="text-xs text-[#8b8f96]">미리보기</span>
           )}
-          <div className="flex w-full flex-col items-center gap-2">
-          {Array.from({ length: pageCount }, (_, index) => {
-            const pageNumber = index + 1;
-            return (
+          <div className="flex shrink-0 items-center gap-1">
+            {pageCount > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="이전 페이지"
+                  disabled={currentPage <= 1}
+                  onClick={() => {
+                    setDrag(null);
+                    setCurrentPage((page) => Math.max(1, page - 1));
+                  }}
+                  className="inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs font-semibold text-[#1f1f1f] hover:bg-[#f5f6f7] disabled:opacity-40"
+                >
+                  <ChevronLeft className="size-4" />
+                  이전
+                </button>
+                <span className="px-1 text-xs font-semibold text-[#5f6368] tabular-nums">
+                  {currentPage} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  aria-label="다음 페이지"
+                  disabled={currentPage >= pageCount}
+                  onClick={() => {
+                    setDrag(null);
+                    setCurrentPage((page) => Math.min(pageCount, page + 1));
+                  }}
+                  className="inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 text-xs font-semibold text-[#1f1f1f] hover:bg-[#f5f6f7] disabled:opacity-40"
+                >
+                  다음
+                  <ChevronRight className="size-4" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-label="축소"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => setZoom((current) => stepZoom(current, -1))}
+              className="inline-flex size-7 items-center justify-center rounded-md text-[#1f1f1f] hover:bg-[#f5f6f7] disabled:opacity-40"
+            >
+              <Minus className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="화면 맞춤"
+              onClick={() => setZoom(MIN_ZOOM)}
+              className="h-7 min-w-12 rounded-md px-1 text-xs font-semibold text-[#1f1f1f] tabular-nums hover:bg-[#f5f6f7]"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              aria-label="확대"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => setZoom((current) => stepZoom(current, 1))}
+              className="inline-flex size-7 items-center justify-center rounded-md text-[#1f1f1f] hover:bg-[#f5f6f7] disabled:opacity-40"
+            >
+              <Plus className="size-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {status === 'ready' && pdfDoc && (
+        <div
+          ref={scrollRef}
+          className={`min-h-0 flex-1 overscroll-contain [overflow-anchor:none] ${
+            zoom > MIN_ZOOM ? 'overflow-auto' : 'overflow-hidden'
+          }`}
+        >
+          {viewerSize.width > 0 && (
+          <div
+            className={`flex min-h-full min-w-full p-2 ${
+              zoom > MIN_ZOOM
+                ? 'h-max w-max items-start justify-start'
+                : 'items-center justify-center'
+            }`}
+          >
               <PdfPage
-                key={`${datasheetId}-${pageNumber}-${viewerSize.width}x${viewerSize.height}`}
+                key={`${datasheetId}-${currentPage}-${viewerSize.width}x${viewerSize.height}`}
                 pdfDoc={pdfDoc}
-                pageNumber={pageNumber}
-                pageCount={pageCount}
+                pageNumber={currentPage}
+                pageCount={1}
                 viewerSize={viewerSize}
+                zoom={zoom}
                 selectedLabel={
-                  selectedRegion?.page === pageNumber ? selectedLabel : null
+                  selectedRegion?.page === currentPage ? selectedLabel : null
                 }
                 selectedRegion={
-                  selectedRegion?.page === pageNumber ? selectedRegion : null
+                  selectedRegion?.page === currentPage ? selectedRegion : null
                 }
                 draftRegion={
-                  draftRegion?.page === pageNumber ? draftRegion : null
+                  draftRegion?.page === currentPage ? draftRegion : null
                 }
                 editMode={editMode}
                 onPointerDown={(event, pageNode) => {
@@ -174,7 +281,7 @@ export function DatasheetPdfViewer({
                   }
                   const point = percentPoint(event, pageNode);
                   setDrag({
-                    page: pageNumber,
+                    page: currentPage,
                     startX: point.x,
                     startY: point.y,
                     currentX: point.x,
@@ -182,7 +289,7 @@ export function DatasheetPdfViewer({
                   });
                 }}
                 onPointerMove={(event, pageNode) => {
-                  if (!drag || drag.page !== pageNumber) return;
+                  if (!drag || drag.page !== currentPage) return;
                   const point = percentPoint(event, pageNode);
                   setDrag((prev) =>
                     prev
@@ -195,7 +302,7 @@ export function DatasheetPdfViewer({
                   );
                 }}
                 onPointerUp={() => {
-                  if (!drag || drag.page !== pageNumber) return;
+                  if (!drag || drag.page !== currentPage) return;
                   const region = normalizeDraftRegion(
                     drag.page,
                     drag.startX,
@@ -207,14 +314,10 @@ export function DatasheetPdfViewer({
                   if (region.width < 0.3 || region.height < 0.3) return;
                   onRegionDrawn?.(region);
                 }}
-                pageRef={(node) => {
-                  if (node) pageRefs.current.set(pageNumber, node);
-                  else pageRefs.current.delete(pageNumber);
-                }}
+                pageRef={() => {}}
               />
-            );
-          })}
           </div>
+          )}
         </div>
       )}
     </div>
@@ -252,11 +355,17 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+function stepZoom(current: number, direction: 1 | -1) {
+  const next = Math.round((current + direction * ZOOM_STEP) * 100) / 100;
+  return clamp(next, MIN_ZOOM, MAX_ZOOM);
+}
+
 function PdfPage({
   pdfDoc,
   pageNumber,
   pageCount,
   viewerSize,
+  zoom,
   selectedLabel,
   selectedRegion,
   draftRegion,
@@ -270,6 +379,7 @@ function PdfPage({
   pageNumber: number;
   pageCount: number;
   viewerSize: ViewerSize;
+  zoom: number;
   selectedLabel?: string | null;
   selectedRegion: DatasheetPdfRegion | null;
   draftRegion: DatasheetPdfRegion | null;
@@ -291,6 +401,7 @@ function PdfPage({
 
   useEffect(() => {
     let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
 
     async function renderPage() {
       const page = await pdfDoc.getPage(pageNumber);
@@ -312,9 +423,14 @@ function PdfPage({
         availableWidth / baseViewport.width,
         availableHeight / baseViewport.height,
       );
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      const viewport = page.getViewport({ scale: fitScale * dpr });
+      const displayScale = fitScale * zoom;
+      const longest = Math.max(baseViewport.width, baseViewport.height);
+      const dpr = Math.min(
+        window.devicePixelRatio || 1,
+        2,
+        4096 / Math.max(longest * displayScale, 1),
+      );
+      const viewport = page.getViewport({ scale: displayScale * dpr });
       const displayWidth = viewport.width / dpr;
       const displayHeight = viewport.height / dpr;
       const context = canvas.getContext('2d');
@@ -326,10 +442,15 @@ function PdfPage({
       canvas.style.height = `${displayHeight}px`;
       context.clearRect(0, 0, canvas.width, canvas.height);
 
-      await page.render({
+      renderTask = page.render({
         canvas,
         viewport,
-      }).promise;
+      });
+      try {
+        await renderTask.promise;
+      } catch {
+        return;
+      }
 
       if (!cancelled) setRendered(true);
     }
@@ -338,8 +459,9 @@ function PdfPage({
 
     return () => {
       cancelled = true;
+      renderTask?.cancel();
     };
-  }, [pdfDoc, pageNumber, pageCount, viewerSize.height, viewerSize.width]);
+  }, [pdfDoc, pageNumber, pageCount, viewerSize.height, viewerSize.width, zoom]);
 
   return (
     <div
