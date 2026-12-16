@@ -27,6 +27,8 @@ import { buildNgEventInfo, isNgAnswer } from '../lib/ng-event';
 import type { InspectionModeId } from '../model/inspection-modes';
 import { INSPECTION_MODES } from '../model/inspection-modes';
 import type { InspectionRecheckResponse } from '../model/inspection-types';
+import { dropInactiveAnswers, isItemActive } from '../lib/active-when';
+import { isJudgmentSlotLabel, isNgSlotLabel, isOkSlotLabel } from '../lib/judgment-slot';
 import type { NgAction } from '../model/ng-actions';
 import { NgOccurredDialog } from './ng-occurred-dialog';
 import { RecheckReasonDialog } from './recheck-reason-dialog';
@@ -139,13 +141,9 @@ function judgmentPatch(
     (item.inputType === 'OK_NG' || item.inputType === 'CHECK' || item.inputType === 'CIRCLE') &&
     (item.slots?.length ?? 0) > 0
   ) {
-    const matched = (item.slots ?? []).find((slot) => {
-      const label = slot.label.toUpperCase();
-      if (judgment === 'NG') {
-        return label.includes('NG') || slot.label.includes('불');
-      }
-      return label.includes('OK') || slot.label.includes('양') || label === 'O';
-    });
+    const matched = (item.slots ?? []).find((slot) =>
+      judgment === 'NG' ? isNgSlotLabel(slot.label) : isOkSlotLabel(slot.label),
+    );
     if (matched) {
       patch.slotIndex = matched.slotIndex;
     } else if (answer?.slotIndex == null && judgment === 'OK') {
@@ -216,10 +214,17 @@ export function InspectionFillForm({
     onRecheckResultRef.current = onRecheckResult;
   });
 
-  const allItems = useMemo(
-    () => listInspectionItems(normalizeDatasheetItems(data?.items ?? [])),
+  const catalog = useMemo(
+    () => normalizeDatasheetItems(data?.items ?? []),
     [data],
   );
+  const allItems = useMemo(() => listInspectionItems(catalog), [catalog]);
+
+  useEffect(() => {
+    if (catalog.length === 0) return;
+    const next = dropInactiveAnswers(catalog, answers);
+    if (next !== answers) onChange(next);
+  }, [catalog, answers, onChange]);
 
   // 재검사한 항목의 현재 값이 바뀌면 이력의 '재검사 후 값'을 갱신한다 (이전/이후 비교)
   useEffect(() => {
@@ -240,13 +245,15 @@ export function InspectionFillForm({
     }, 600);
     return () => window.clearTimeout(timer);
   }, [answers, trackedRecheckIds, allItems, recordedAfter]);
-  // 디버깅 모드: 고르지 않은 항목(SKIP)은 검사 순서에서 뺀다
+  // 조건에 안 맞는 항목과, 디버깅 모드에서 고르지 않은 항목은 검사 순서에서 뺀다
   const items = useMemo(
     () =>
-      mode === 'DEBUG'
-        ? allItems.filter((item) => !answers[item.id]?.skipped)
-        : allItems,
-    [allItems, mode, answers],
+      allItems.filter((item) => {
+        if (!isItemActive(item, catalog, answers)) return false;
+        if (mode === 'DEBUG' && answers[item.id]?.skipped) return false;
+        return true;
+      }),
+    [allItems, catalog, mode, answers],
   );
   /** 필수가 아니어서 비워 둘 수 있는 항목 (디버깅 모드는 고른 항목이 모두 대상) */
   const isOptionalItem = (item: DatasheetItem) => !item.required && mode !== 'DEBUG';
@@ -526,17 +533,7 @@ export function InspectionFillForm({
     isJudgmentType &&
     current.array &&
     judgmentSlots.length > 0 &&
-    judgmentSlots.every((slot) => {
-      const label = slot.label.toUpperCase();
-      return (
-        label.includes('OK') ||
-        label.includes('NG') ||
-        label === 'O' ||
-        label === 'X' ||
-        slot.label.includes('양') ||
-        slot.label.includes('불')
-      );
-    });
+    judgmentSlots.every((slot) => isJudgmentSlotLabel(slot.label));
   // 선택지가 OK/NG가 아닌 배열(CIRCLE 등)만 슬롯 버튼, OK/NG는 한 줄만
   const showChoiceSlots =
     isJudgmentType && current.array && judgmentSlots.length > 0 && !hasOkNgSlots;
@@ -810,8 +807,7 @@ export function InspectionFillForm({
                           if (turningOn) advanceIfAuto();
                           return;
                         }
-                        const isNg =
-                          slot.label.toUpperCase().includes('NG') || slot.label.includes('불');
+                        const isNg = isNgSlotLabel(slot.label);
                         updateCurrent({
                           slotIndex: slot.slotIndex,
                           judgment: isNg ? 'NG' : 'OK',

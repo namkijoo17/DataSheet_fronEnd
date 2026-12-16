@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 import { cn } from '@/shared/lib/utils';
@@ -23,6 +24,15 @@ function hasSlots(item: DatasheetItem) {
   return Boolean(item.slots && item.slots.length > 0);
 }
 
+function activeWhenLabel(items: DatasheetItem[], item: DatasheetItem) {
+  const source = items.find((entry) => entry.id === item.activeWhenItemId);
+  const slot = source?.slots?.find(
+    (entry) => entry.slotIndex === item.activeWhenSlotIndex,
+  );
+  if (!source || !slot) return '조건';
+  return `${source.label} · ${slot.label}`;
+}
+
 export function DatasheetFieldList({
   items,
   selection,
@@ -31,6 +41,13 @@ export function DatasheetFieldList({
   reordering = false,
   onMove,
 }: DatasheetFieldListProps) {
+  const selectedRef = useRef<HTMLLIElement>(null);
+
+  // 속성 화면에서 돌아오면 목록이 다시 만들어지므로, 방금 고친 항목으로 스크롤한다
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: 'center' });
+  }, []);
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-[#e8eaed] bg-white">
       <div className="shrink-0 border-b border-[#eceef1] px-4 py-3">
@@ -81,7 +98,15 @@ export function DatasheetFieldList({
 
             if (hasSlots(item)) {
               return (
-                <li key={item.id} className="space-y-1.5">
+                <li
+                  key={item.id}
+                  ref={
+                    selection?.kind === 'item' && selection.itemId === item.id
+                      ? selectedRef
+                      : undefined
+                  }
+                  className="space-y-1.5"
+                >
                   <div className="flex items-center gap-1 px-1 pt-2">
                     {/* 상위 항목: 눌러도 PDF 위치는 표시되지 않는다(하위 항목을 눌러야 위치 표시). 속성 편집 대상으로만 선택됨 */}
                     <button
@@ -121,7 +146,7 @@ export function DatasheetFieldList({
                         selection.slotId === slot.id;
 
                       return (
-                        <li key={slot.id}>
+                        <li key={slot.id} ref={selected ? selectedRef : undefined}>
                           <button
                             type="button"
                             onClick={() =>
@@ -169,7 +194,7 @@ export function DatasheetFieldList({
               selection?.kind === 'item' && selection.itemId === item.id;
 
             return (
-              <li key={item.id}>
+              <li key={item.id} ref={selected ? selectedRef : undefined}>
                 <div
                   className={cn(
                     'flex items-start gap-1 rounded-xl border transition-colors',
@@ -214,11 +239,18 @@ export function DatasheetFieldList({
                           {item.groupName}
                         </span>
                       )}
+                      {item.activeWhenItemId != null &&
+                        item.activeWhenSlotIndex != null && (
+                          <span className="mt-0.5 block text-xs text-[#9aa0a6]">
+                            {activeWhenLabel(items, item)}일 때만
+                          </span>
+                        )}
                       <span className="mt-1 block text-sm text-[#5f6368]">
                         범위 {formatItemRange(item)}
                       </span>
                       <span className="mt-0.5 block text-xs text-[#9aa0a6]">
                         PDF {item.pdfPage}페이지
+                        {item.pdfPage2 != null ? ` · ${item.pdfPage2}페이지` : ''}
                       </span>
                     </span>
                   </button>

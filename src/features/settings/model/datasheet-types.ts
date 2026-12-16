@@ -51,6 +51,9 @@ export type DatasheetItem = {
   skippable: boolean;
   /** OK 판정 시 다음 항목으로 자동 이동. 없으면 기존처럼 넘어간다. */
   advanceOnOk?: boolean;
+  /** 기준 항목에서 이 슬롯이 선택됐을 때만 검사 대상 */
+  activeWhenItemId?: number | null;
+  activeWhenSlotIndex?: number | null;
   /** NG 팝업에서 고를 사유 */
   ngReasons?: string[];
   formula: string | null;
@@ -61,6 +64,12 @@ export type DatasheetItem = {
   posY: number;
   posWidth: number | null;
   posHeight: number | null;
+  /** 같은 값을 한 번 더 적을 위치. 없으면 null */
+  pdfPage2?: number | null;
+  posX2?: number | null;
+  posY2?: number | null;
+  posWidth2?: number | null;
+  posHeight2?: number | null;
   sortOrder: number;
   array?: boolean;
   arraySize?: number | null;
@@ -136,6 +145,9 @@ export type DatasheetItemUpsert = {
   skippable: boolean;
   /** OK 판정 시 다음 항목으로 자동 이동 */
   advanceOnOk: boolean;
+  /** 기준 항목에서 이 슬롯이 선택됐을 때만 검사. 없으면 항상 */
+  activeWhenItemId?: number | null;
+  activeWhenSlotIndex?: number | null;
   /** NG 팝업에서 고를 사유. 비어 있으면 사유를 묻지 않는다. */
   ngReasons: string[];
   formula?: string | null;
@@ -146,6 +158,12 @@ export type DatasheetItemUpsert = {
   posY: number;
   posWidth: number | null;
   posHeight: number | null;
+  /** 같은 값을 한 번 더 적을 위치. 없으면 null */
+  pdfPage2?: number | null;
+  posX2?: number | null;
+  posY2?: number | null;
+  posWidth2?: number | null;
+  posHeight2?: number | null;
   slots?: DatasheetItemSlotUpsert[];
   rangeRules?: DatasheetItemRangeRuleUpsert[];
 };

@@ -1,25 +1,27 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 
 import { useAuthStore } from '@/features/auth/session/auth-store';
 import {
   normalizeDatasheetItems,
   useDatasheetDetail,
+  type DatasheetItem,
   type DatasheetSummary,
 } from '@/features/settings';
 import { cn } from '@/shared/lib/utils';
 import { Input } from '@/shared/ui/input';
 
 import {
-  countFilledParts,
-  DEFAULT_UNIT_OPTIONS,
-  emptyBasicInfoValues,
-  PART_NUMBER_SLOTS,
+  isBasicFieldFilled,
+  listBasicItems,
+  projectBasicInfo,
+  seedBasicFields,
+  todayInspectDate,
   type BasicInfoFormValues,
-  type PartNumberSlot,
 } from '../lib/basic-info-fields';
+import type { InspectionAnswer } from '../lib/inspection-answers';
 import { InspectorChangeDialog } from './inspector-change-dialog';
 
 type BasicInfoFormProps = {
@@ -30,55 +32,76 @@ type BasicInfoFormProps = {
   onNext: () => void;
 };
 
-function resolveUnitOptions(labels: string[]): string[] {
-  if (labels.length > 0) return labels;
-  return [...DEFAULT_UNIT_OPTIONS];
-}
-
 export function BasicInfoForm({ datasheet, values, onChange, onBack, onNext }: BasicInfoFormProps) {
   const user = useAuthStore((state) => state.user);
   const [inspectorDialogOpen, setInspectorDialogOpen] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
+  const seededKey = useRef<string | null>(null);
   const { data, isPending } = useDatasheetDetail(datasheet.id);
 
-  const unitOptions = useMemo(() => {
-    const items = normalizeDatasheetItems(data?.items ?? []);
-    const unitItem = items.find(
-      (item) =>
-        !item.inspectionItem &&
-        item.array &&
-        (item.inputType === 'CHECK' || item.inputType === 'CIRCLE') &&
-        (item.label.includes('유닛') ||
-          item.label.includes('유니트') ||
-          item.label.toLowerCase().includes('unit')),
+  const items = useMemo(
+    () => listBasicItems(normalizeDatasheetItems(data?.items ?? [])),
+    [data],
+  );
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    const key = `${datasheet.id}:${items.map((item) => item.id).join(',')}`;
+    if (seededKey.current === key) return;
+    seededKey.current = key;
+    if (Object.keys(values.fields).length > 0) return;
+    const inspectDate = values.inspectDate || todayInspectDate();
+    const fields = seedBasicFields(items, user?.name ?? values.inspector, inspectDate);
+    onChange(
+      projectBasicInfo(items, {
+        ...values,
+        inspectDate,
+        inspector: values.inspector || user?.name || '',
+        fields,
+      }),
     );
-    const fromSheet = (unitItem?.slots ?? []).map((slot) => slot.label.trim()).filter(Boolean);
-    return resolveUnitOptions(fromSheet);
-  }, [data]);
+    // 시트가 바뀌었을 때만 검사일·담당 초기값을 채운다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datasheet.id, items, user?.name]);
 
-  useEffect(() => {
-    if (values.inspector.trim()) return;
-    if (!user?.name) return;
-    onChange({ ...values, inspector: user.name });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 로그인 사용자로 검사자 초기값만 채움
-  }, [user?.name]);
+  const inspectorItem = items.find(
+    (item) => item.label.includes('담당') || item.label.includes('검사자'),
+  );
+  const inspectorValue = inspectorItem
+    ? (values.fields[inspectorItem.id]?.value ?? '')
+    : values.inspector;
+  const inspectorChanged = Boolean(
+    user?.name?.trim() &&
+      inspectorValue.trim() &&
+      inspectorValue.trim() !== user.name.trim(),
+  );
 
-  useEffect(() => {
-    if (values.unit.trim()) return;
-    if (unitOptions.length === 0) return;
-    onChange({ ...values, unit: unitOptions[0] });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 유닛트 기본 선택
-  }, [unitOptions.join('|')]);
+  const write = (item: DatasheetItem, answer: InspectionAnswer) => {
+    onChange(
+      projectBasicInfo(items, {
+        ...values,
+        fields: { ...values.fields, [item.id]: answer },
+      }),
+    );
+  };
 
-  const partProgress = countFilledParts(values);
-  // const canNext = isBasicInfoComplete(values, user?.name ?? '');
+  const missing = items.filter(
+    (item) => item.required && !isBasicFieldFilled(item, values.fields[item.id]),
+  );
+  const requiredCount = items.filter((item) => item.required).length;
+  const groups = groupBasicItems(items);
 
-  const patch = (partial: Partial<BasicInfoFormValues>) => onChange({ ...values, ...partial });
-
-  const patchPart = (slot: PartNumberSlot, value: string) =>
-    onChange({
-      ...values,
-      parts: { ...values.parts, [slot]: value },
-    });
+  const goNext = () => {
+    if (missing.length > 0) {
+      setShowMissing(true);
+      return;
+    }
+    if (inspectorChanged && !values.inspectorChangeReason.trim()) {
+      setInspectorDialogOpen(true);
+      return;
+    }
+    onNext();
+  };
 
   return (
     <div className="flex h-svh min-h-0 flex-col bg-[#f4f6f8]">
@@ -91,181 +114,76 @@ export function BasicInfoForm({ datasheet, values, onChange, onBack, onNext }: B
         >
           <ChevronLeft className="size-6" />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-[#1f1f1f]">신규 검사</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-bold text-[#1f1f1f]">신규 검사</h1>
+          <p className="truncate text-[11px] text-[#8b8f96]">{datasheet.name}</p>
+        </div>
         <p className="shrink-0 text-right text-xs text-[#8b8f96]">
           <span className="font-semibold text-[#1f1f1f]">1</span> 제품 선택 · 2 모드 · 3 검사
         </p>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {isPending && (
           <p className="text-center text-xs text-[#8b8f96]">데이터시트 정보 확인 중...</p>
         )}
+        {!isPending && items.length === 0 && (
+          <p className="rounded-2xl bg-white px-4 py-8 text-center text-sm text-[#8b8f96]">
+            이 시트에 기본정보 항목이 없습니다. 설정에서 기본정보로 추가하면 여기에 나옵니다.
+          </p>
+        )}
 
-        {/* 기번 / 바코드 */}
-        <section className="space-y-2">
-          <p className="text-sm font-bold text-[#1f1f1f]">기번 / 바코드</p>
-          <div className="flex gap-2">
-            <Input
-              value={values.serialNo}
-              onChange={(e) => patch({ serialNo: e.target.value })}
-              placeholder="기번 또는 바코드 입력"
-              className="h-12 flex-1 rounded-xl border-[#d8dce3] bg-white px-4 text-base font-semibold"
-              autoFocus
-            />
-            <button
-              type="button"
-              className="h-12 shrink-0 rounded-xl bg-[#3c3c3c] px-4 text-sm font-bold text-white"
-              onClick={() => window.alert('스캔 기능은 준비 중입니다.')}
+        {groups.map((group) =>
+          group.kind === 'pair' ? (
+            <div
+              key={group.items.map((item) => item.id).join('-')}
+              className={cn('grid gap-2', group.items.length > 1 && 'grid-cols-2')}
             >
-              스캔
-            </button>
-          </div>
-        </section>
-
-        {/* 유닛트 · 라인 */}
-        <section className="overflow-hidden rounded-2xl bg-white">
-          <div className="flex items-center gap-3 border-b border-[#eceef1] px-4 py-3">
-            <p className="w-14 shrink-0 text-sm font-bold text-[#1f1f1f]">유닛트</p>
-            <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-2">
-              {unitOptions.map((option) => {
-                const active = values.unit === option;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => patch({ unit: option })}
-                    className={cn(
-                      'h-9 rounded-xl px-3 text-sm font-semibold transition-colors',
-                      active
-                        ? 'bg-[#3c3c3c] text-white'
-                        : 'border border-[#d8dce3] bg-white text-[#1f1f1f] hover:bg-[#f5f6f7]',
-                    )}
-                  >
-                    {option}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="flex items-center gap-3 px-4 py-3">
-            <p className="w-14 shrink-0 text-sm font-bold text-[#1f1f1f]">라인</p>
-            <div className="flex min-w-0 flex-1 justify-end">
-              <Input
-                value={values.line}
-                onChange={(e) => patch({ line: e.target.value })}
-                placeholder="예: 2라인"
-                className="h-9 w-28 rounded-lg border-[#d8dce3] bg-[#f5f6f7] px-3 text-sm"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* 검사 환경 */}
-        <section className="space-y-2">
-          <h2 className="text-sm font-bold text-[#1f1f1f]">검사 환경</h2>
-          <div className="grid grid-cols-2 gap-2">
-            <EnvCard label="검사일">
-              <input
-                type="date"
-                value={values.inspectDate}
-                onChange={(e) => patch({ inspectDate: e.target.value })}
-                className="w-full bg-transparent text-base font-bold text-[#1f1f1f] outline-none"
-              />
-            </EnvCard>
-
-            <EnvCard
-              label="검사자"
-              action={
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-[#5f6368]"
-                  onClick={() => setInspectorDialogOpen(true)}
-                >
-                  변경
-                </button>
-              }
-            >
-              <p className="text-base font-bold text-[#1f1f1f]">{values.inspector || '—'}</p>
-              {values.inspectorChangeReason.trim() && (
-                <p className="mt-1 line-clamp-2 break-words text-[11px] text-[#8b8f96]">
-                  변경 사유: {values.inspectorChangeReason}
-                </p>
-              )}
-            </EnvCard>
-
-            <EnvCard label="온도">
-              <div className="flex items-baseline gap-1">
-                <input
-                  value={values.temperature}
-                  onChange={(e) => patch({ temperature: e.target.value })}
-                  inputMode="decimal"
-                  placeholder="—"
-                  className="w-full bg-transparent text-base font-bold text-[#1f1f1f] outline-none"
+              {group.items.map((item) => (
+                <BasicItemInput
+                  key={item.id}
+                  item={item}
+                  variant="pair"
+                  answer={values.fields[item.id]}
+                  missing={showMissing && missing.some((entry) => entry.id === item.id)}
+                  autoFocus={item.id === items[0]?.id}
+                  inspectorChanged={inspectorItem?.id === item.id && inspectorChanged}
+                  changeReason={values.inspectorChangeReason}
+                  onChange={(answer) => write(item, answer)}
+                  onChangeInspector={() => setInspectorDialogOpen(true)}
                 />
-                <span className="shrink-0 text-sm text-[#8b8f96]">°C</span>
-              </div>
-            </EnvCard>
-
-            <EnvCard label="습도">
-              <div className="flex items-baseline gap-1">
-                <input
-                  value={values.humidity}
-                  onChange={(e) => patch({ humidity: e.target.value })}
-                  inputMode="decimal"
-                  placeholder="—"
-                  className="w-full bg-transparent text-base font-bold text-[#1f1f1f] outline-none"
-                />
-                <span className="shrink-0 text-sm text-[#8b8f96]">%</span>
-              </div>
-            </EnvCard>
-          </div>
-        </section>
-
-        {/* 부품 번호 */}
-        <section className="space-y-3">
-          <div className="flex items-end justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#1f1f1f]">부품 번호</h2>
-            <p className="text-xs font-semibold text-[#8b8f96]">
-              바코드 스캔 · {partProgress.filled} / {partProgress.total}
-            </p>
-          </div>
-          <ul className="grid grid-cols-3 gap-2">
-            {PART_NUMBER_SLOTS.map((slot) => {
-              const value = values.parts[slot];
-              const empty = !value.trim();
-              return (
-                <li key={slot}>
-                  <label
-                    className={cn(
-                      'flex min-h-[72px] flex-col rounded-xl bg-white px-3 py-2',
-                      empty ? 'border border-dashed border-[#c5c9d0]' : 'border border-transparent',
-                    )}
-                  >
-                    <span className="text-[11px] font-semibold text-[#8b8f96]">{slot}</span>
-                    <input
-                      value={value}
-                      onChange={(e) => patchPart(slot, e.target.value)}
-                      placeholder={empty ? '스캔 대기' : undefined}
-                      className={cn(
-                        'mt-1 w-full bg-transparent text-sm font-semibold outline-none',
-                        empty ? 'text-[#9aa0a6] placeholder:text-[#9aa0a6]' : 'text-[#1f1f1f]',
-                      )}
-                    />
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+              ))}
+            </div>
+          ) : (
+            group.items.map((item) => (
+              <BasicItemInput
+                key={item.id}
+                item={item}
+                variant={group.kind}
+                answer={values.fields[item.id]}
+                missing={showMissing && missing.some((entry) => entry.id === item.id)}
+                autoFocus={item.id === items[0]?.id}
+                inspectorChanged={inspectorItem?.id === item.id && inspectorChanged}
+                changeReason={values.inspectorChangeReason}
+                onChange={(answer) => write(item, answer)}
+                onChangeInspector={() => setInspectorDialogOpen(true)}
+              />
+            ))
+          ),
+        )}
       </div>
 
       <div className="shrink-0 border-t border-[#e8eaed] bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {requiredCount > 0 && (
+          <p className="mb-2 text-center text-xs text-[#8b8f96]">
+            필수 {requiredCount - missing.length}/{requiredCount}
+            {showMissing && missing.length > 0 ? ` · ${missing.map((item) => item.label).join(', ')}` : ''}
+          </p>
+        )}
         <button
           type="button"
-          // disabled={!canNext}
-          onClick={onNext}
-          className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#3c3c3c] text-base font-bold text-white transition-colors hover:bg-[#2f2f2f] disabled:opacity-40"
+          onClick={goNext}
+          className="flex h-14 w-full items-center justify-center rounded-2xl bg-[#3c3c3c] text-base font-bold text-white transition-colors hover:bg-[#2f2f2f]"
         >
           다음 · 검사 모드 선택
         </button>
@@ -274,35 +192,287 @@ export function BasicInfoForm({ datasheet, values, onChange, onBack, onNext }: B
       <InspectorChangeDialog
         open={inspectorDialogOpen}
         onOpenChange={setInspectorDialogOpen}
-        inspector={values.inspector}
+        inspector={inspectorValue}
         reason={values.inspectorChangeReason}
         defaultInspector={user?.name ?? ''}
-        onSubmit={({ inspector, reason }) =>
-          patch({ inspector, inspectorChangeReason: reason })
-        }
+        onSubmit={({ inspector, reason }) => {
+          if (!inspectorItem) {
+            onChange(projectBasicInfo(items, { ...values, inspector, inspectorChangeReason: reason }));
+            return;
+          }
+          onChange(
+            projectBasicInfo(items, {
+              ...values,
+              inspectorChangeReason: reason,
+              fields: {
+                ...values.fields,
+                [inspectorItem.id]: {
+                  ...values.fields[inspectorItem.id],
+                  value: inspector,
+                },
+              },
+            }),
+          );
+        }}
       />
     </div>
   );
 }
 
-function EnvCard({
-  label,
-  action,
-  children,
-}: {
-  label: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="rounded-2xl bg-white px-3 py-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold text-[#8b8f96]">{label}</p>
-        {action}
-      </div>
-      {children}
-    </div>
+type FieldKind = 'choice' | 'slots' | 'pair' | 'row' | 'wide';
+
+function fieldKind(item: DatasheetItem): FieldKind {
+  const slots = item.slots ?? [];
+  if (
+    (item.inputType === 'CHECK' || item.inputType === 'CIRCLE' || item.inputType === 'OK_NG') &&
+    slots.length > 0
+  ) {
+    return 'choice';
+  }
+  if (item.array && slots.length > 0) return 'slots';
+  if (item.label.includes('기번')) return 'wide';
+  if (item.inputType === 'NUMBER' || item.label.length <= 6) return 'pair';
+  return 'wide';
+}
+
+function groupBasicItems(items: DatasheetItem[]) {
+  const groups: Array<{ kind: FieldKind; items: DatasheetItem[] }> = [];
+  for (const item of items) {
+    const kind = fieldKind(item);
+    const last = groups[groups.length - 1];
+    if (kind === 'pair' && last?.kind === 'pair' && last.items.length < 2) {
+      last.items.push(item);
+      continue;
+    }
+    groups.push({ kind, items: [item] });
+  }
+  return groups.map((group) =>
+    group.kind === 'pair' && group.items.length === 1 ? { ...group, kind: 'row' as const } : group,
   );
 }
 
-export { emptyBasicInfoValues };
+function BasicItemInput({
+  item,
+  variant,
+  answer,
+  missing,
+  autoFocus,
+  inspectorChanged,
+  changeReason,
+  onChange,
+  onChangeInspector,
+}: {
+  item: DatasheetItem;
+  variant: FieldKind;
+  answer: InspectionAnswer | undefined;
+  missing: boolean;
+  autoFocus: boolean;
+  inspectorChanged: boolean;
+  changeReason: string;
+  onChange: (answer: InspectionAnswer) => void;
+  onChangeInspector: () => void;
+}) {
+  const slots = item.slots ?? [];
+  const isInspector = item.label.includes('담당') || item.label.includes('검사자');
+  const shell = cn(
+    'rounded-2xl bg-white',
+    missing && 'ring-2 ring-[#f59e0b]',
+  );
+
+  const heading = (
+    <div className="flex items-center justify-between gap-2">
+      <p className={cn('font-bold text-[#1f1f1f]', variant === 'pair' ? 'text-[11px] text-[#8b8f96]' : 'text-sm')}>
+        {item.label}
+      </p>
+      <span className="flex items-center gap-2">
+        {missing && <span className="text-[10px] font-semibold text-[#b45309]">필수</span>}
+        {isInspector ? (
+          <button
+            type="button"
+            className="text-xs font-semibold text-[#5f6368]"
+            onClick={onChangeInspector}
+          >
+            변경
+          </button>
+        ) : item.unit && variant !== 'pair' ? (
+          <span className="text-xs text-[#8b8f96]">{item.unit}</span>
+        ) : null}
+      </span>
+    </div>
+  );
+
+  if (variant === 'choice' && slots.length > 0) {
+    return (
+      <section className={cn(shell, 'px-4 py-3')}>
+        {heading}
+        <div className="mt-2 flex gap-2">
+          {slots.map((slot) => {
+            const multi = item.inputType === 'CHECK';
+            const active = multi
+              ? Boolean(answer?.slotValues?.[slot.slotIndex]?.trim())
+              : answer?.slotIndex === slot.slotIndex;
+            return (
+              <button
+                key={slot.slotIndex}
+                type="button"
+                onClick={() => {
+                  if (multi) {
+                    const nextValues = { ...answer?.slotValues };
+                    if (nextValues[slot.slotIndex]?.trim()) delete nextValues[slot.slotIndex];
+                    else nextValues[slot.slotIndex] = slot.label || 'Y';
+                    onChange({ ...answer, slotValues: nextValues, slotIndex: null });
+                    return;
+                  }
+                  onChange({
+                    ...answer,
+                    slotIndex: slot.slotIndex,
+                    slotValues: undefined,
+                    judgment: slot.label.toUpperCase().includes('NG') ? 'NG' : 'OK',
+                  });
+                }}
+                className={cn(
+                  'h-11 min-w-0 flex-1 rounded-xl px-2 text-sm font-semibold transition-colors',
+                  active
+                    ? 'bg-[#3c3c3c] text-white'
+                    : 'border border-[#d8dce3] bg-white text-[#1f1f1f]',
+                )}
+              >
+                {slot.label || `슬롯${slot.slotIndex + 1}`}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  if (variant === 'slots' && slots.length > 0) {
+    return (
+      <section className={cn(shell, 'px-4 py-3')}>
+        {heading}
+        <div className="mt-3 flex items-end gap-2">
+          {slots.map((slot) => (
+            <label key={slot.slotIndex} className="min-w-0 flex-1">
+              <input
+                value={answer?.slotValues?.[slot.slotIndex] ?? ''}
+                onChange={(e) =>
+                  onChange({
+                    ...answer,
+                    slotValues: {
+                      ...answer?.slotValues,
+                      [slot.slotIndex]: e.target.value,
+                    },
+                  })
+                }
+                inputMode={item.inputType === 'NUMBER' ? 'numeric' : 'text'}
+                aria-label={slot.label}
+                className="h-12 w-full rounded-xl border border-[#e4e7ec] bg-[#f5f6f7] text-center text-lg font-bold text-[#1f1f1f] outline-none"
+              />
+              {item.label.includes('검사일') ? null : (
+                <span className="mt-1 block text-center text-[11px] font-semibold text-[#8b8f96]">
+                  {slot.label}
+                </span>
+              )}
+            </label>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (variant === 'row') {
+    return (
+      <section className={cn(shell, 'px-4 py-3')}>
+        <div className="flex items-center gap-3">
+          <p className="w-24 shrink-0 text-sm font-bold text-[#1f1f1f]">{item.label}</p>
+          <input
+            value={answer?.value ?? ''}
+            autoFocus={autoFocus}
+            onChange={(e) => onChange({ ...answer, value: e.target.value })}
+            inputMode={item.inputType === 'NUMBER' ? 'decimal' : 'text'}
+            placeholder="입력"
+            className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold text-[#1f1f1f] outline-none placeholder:font-medium placeholder:text-[#c5c9d0]"
+          />
+          {item.unit ? <span className="text-xs text-[#8b8f96]">{item.unit}</span> : null}
+          {isInspector && (
+            <button
+              type="button"
+              className="shrink-0 text-xs font-semibold text-[#5f6368]"
+              onClick={onChangeInspector}
+            >
+              변경
+            </button>
+          )}
+          {missing && <span className="shrink-0 text-[10px] font-semibold text-[#b45309]">필수</span>}
+        </div>
+        {inspectorChanged && (
+          <p className="mt-1 text-[11px] text-[#8b8f96]">
+            {changeReason.trim()
+              ? `변경 사유: ${changeReason}`
+              : '로그인 계정과 다릅니다. 변경을 눌러 사유를 입력하세요.'}
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  if (variant === 'pair') {
+    return (
+      <section className={cn(shell, 'px-3 py-3')}>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <p className="text-[11px] font-semibold text-[#8b8f96]">{item.label}</p>
+          {missing ? (
+            <span className="text-[10px] font-semibold text-[#b45309]">필수</span>
+          ) : isInspector ? (
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[#5f6368]"
+              onClick={onChangeInspector}
+            >
+              변경
+            </button>
+          ) : item.unit ? (
+            <span className="text-[11px] text-[#8b8f96]">{item.unit}</span>
+          ) : null}
+        </div>
+        <input
+          value={answer?.value ?? ''}
+          autoFocus={autoFocus}
+          onChange={(e) => onChange({ ...answer, value: e.target.value })}
+          inputMode={item.inputType === 'NUMBER' ? 'decimal' : 'text'}
+          placeholder="—"
+          className="w-full bg-transparent text-lg font-bold text-[#1f1f1f] outline-none placeholder:text-[#c5c9d0]"
+        />
+        {inspectorChanged && (
+          <p className="mt-1 line-clamp-2 text-[11px] text-[#8b8f96]">
+            {changeReason.trim()
+              ? `변경 사유: ${changeReason}`
+              : '로그인 계정과 다릅니다. 변경을 눌러 사유를 입력하세요.'}
+          </p>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-2">
+      {heading}
+      <Input
+        value={answer?.value ?? ''}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange({ ...answer, value: e.target.value })}
+        inputMode={item.inputType === 'NUMBER' ? 'decimal' : 'text'}
+        placeholder="입력"
+        className={cn(
+          'h-12 rounded-xl border-[#d8dce3] bg-white px-4 text-base font-semibold',
+          missing && 'border-[#f59e0b] ring-2 ring-[#f59e0b]',
+        )}
+      />
+      {item.specDescription?.trim() && (
+        <p className="text-[11px] text-[#8b8f96]">{item.specDescription}</p>
+      )}
+    </section>
+  );
+}
+
+export { emptyBasicInfoValues } from '../lib/basic-info-fields';

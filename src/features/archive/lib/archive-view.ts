@@ -1,3 +1,4 @@
+import { isItemActive } from '@/features/inspection/create-inspection/lib/active-when';
 import {
   buildInspectionResultRows,
   buildNgEventInfo,
@@ -40,6 +41,7 @@ export function buildArchiveView(detail: InspectionDetailResponse, items: Datash
   const ngHistory: NgHistoryEntry[] = inspectionItems
     .flatMap((item) => {
       const answer = answers[item.id];
+      if (!isItemActive(item, items, answers)) return [];
       if (!answer?.ngAction) return [];
       return [
         {

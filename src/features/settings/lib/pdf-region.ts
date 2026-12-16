@@ -76,6 +76,26 @@ export function getItemPdfRegion(
   return toPdfRegion(item, detail.pageWidth, detail.pageHeight);
 }
 
+export function getItemSecondPdfRegion(
+  item: DatasheetItem,
+  detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,
+) {
+  if (item.pdfPage2 == null || item.posX2 == null || item.posY2 == null) {
+    return null;
+  }
+  return toPdfRegion(
+    {
+      pdfPage: item.pdfPage2,
+      posX: item.posX2,
+      posY: item.posY2,
+      posWidth: item.posWidth2 ?? null,
+      posHeight: item.posHeight2 ?? null,
+    },
+    detail.pageWidth,
+    detail.pageHeight,
+  );
+}
+
 export function getSlotPdfRegion(
   slot: DatasheetItemSlot,
   detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,

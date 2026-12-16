@@ -22,6 +22,7 @@ import { formatRevision } from '../lib/format';
 import {
   fromPdfRegion,
   getItemPdfRegion,
+  getItemSecondPdfRegion,
   getSlotPdfRegion,
 } from '../lib/pdf-region';
 import type {
@@ -64,6 +65,10 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
     null,
   );
   const [draftLabel, setDraftLabel] = useState<string | null>(null);
+  const [extraRegion, setExtraRegion] = useState<DatasheetPdfRegion | null>(
+    null,
+  );
+  const [extraLabel, setExtraLabel] = useState<string | null>(null);
 
   const items = useMemo(
     () => (data ? normalizeDatasheetItems(data.items) : []),
@@ -76,8 +81,13 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
   }, [items, selection]);
 
   const highlight = useMemo(() => {
-    if (editMode && rightPanel === 'editor' && draftRegion) {
-      return { label: draftLabel, region: draftRegion };
+    if (editMode && rightPanel === 'editor' && (draftRegion || extraRegion)) {
+      return {
+        label: draftLabel,
+        region: draftRegion,
+        extraLabel,
+        extraRegion,
+      };
     }
 
     if (!data || !selection) return null;
@@ -90,6 +100,8 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
       return {
         label: item.label,
         region: getItemPdfRegion(item, data),
+        extraLabel: item.pdfPage2 != null ? '다른 위치' : null,
+        extraRegion: getItemSecondPdfRegion(item, data),
       };
     }
 
@@ -100,6 +112,8 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
     return {
       label: `${item.label} · ${slot.label}`,
       region: getSlotPdfRegion(slot, data),
+      extraLabel: null,
+      extraRegion: null,
     };
   }, [
     data,
@@ -109,15 +123,30 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
     rightPanel,
     draftRegion,
     draftLabel,
+    extraRegion,
+    extraLabel,
   ]);
 
   const handleDraftRegionChange = useCallback(
-    (region: DatasheetPdfRegion | null, label: string | null) => {
+    (
+      region: DatasheetPdfRegion | null,
+      label: string | null,
+      extra?: { region: DatasheetPdfRegion; label: string } | null,
+    ) => {
       setDraftRegion(region);
       setDraftLabel(label);
+      setExtraRegion(extra?.region ?? null);
+      setExtraLabel(extra?.label ?? null);
     },
     [],
   );
+
+  const clearDraft = useCallback(() => {
+    setDraftRegion(null);
+    setDraftLabel(null);
+    setExtraRegion(null);
+    setExtraLabel(null);
+  }, []);
 
   const refreshDetail = async () => {
     await queryClient.refetchQueries({
@@ -212,8 +241,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
         const created = await createDatasheetItem(datasheetId, body);
         await refreshDetail();
         setCreating(false);
-        setDraftRegion(null);
-        setDraftLabel(null);
+        clearDraft();
         setSelection(
           created.array && created.slots?.[0]
             ? {
@@ -236,8 +264,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
           body,
         );
         await refreshDetail();
-        setDraftRegion(null);
-        setDraftLabel(null);
+        clearDraft();
         if (updated.array && updated.slots && updated.slots.length > 0) {
           const matched =
             previousSlotIndex == null
@@ -304,8 +331,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
       await refreshDetail();
       setSelection(null);
       setCreating(false);
-      setDraftRegion(null);
-      setDraftLabel(null);
+      clearDraft();
     } catch (err) {
       window.alert(
         err instanceof Error ? err.message : '삭제에 실패했습니다.',
@@ -375,15 +401,13 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
             setEditMode((prev) => !prev);
             setCreating(false);
             setRightPanel('list');
-            setDraftRegion(null);
-            setDraftLabel(null);
+            clearDraft();
           }}
           onAddItem={() => {
             setCreating(true);
             setSelection(null);
             setRightPanel('editor');
-            setDraftRegion(null);
-            setDraftLabel(null);
+            clearDraft();
           }}
         />
       </div>
@@ -395,6 +419,8 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
               datasheetId={data.id}
               selectedLabel={highlight?.label}
               selectedRegion={highlight?.region ?? null}
+              extraLabel={highlight?.extraLabel}
+              extraRegion={highlight?.extraRegion ?? null}
               editMode={editMode}
               canDraw={canDrawOnPdf}
               onRegionDrawn={(region) => void handleRegionDrawn(region)}
@@ -415,8 +441,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
                   onClick={() => {
                     setRightPanel('list');
                     setCreating(false);
-                    setDraftRegion(null);
-                    setDraftLabel(null);
+                    clearDraft();
                   }}
                   className={cn(
                     'h-9 flex-1 rounded-lg text-sm font-semibold transition-colors',
@@ -457,8 +482,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
                   onSelect={(next) => {
                     setCreating(false);
                     setSelection(next);
-                    setDraftRegion(null);
-                    setDraftLabel(null);
+                    clearDraft();
                   }}
                 />
               ) : (
@@ -473,8 +497,7 @@ export function DatasheetDetail({ datasheetId }: DatasheetDetailProps) {
                   onDraftRegionChange={handleDraftRegionChange}
                   onCancelCreate={() => {
                     setCreating(false);
-                    setDraftRegion(null);
-                    setDraftLabel(null);
+                    clearDraft();
                     setRightPanel('list');
                   }}
                   onSave={handleSaveItem}

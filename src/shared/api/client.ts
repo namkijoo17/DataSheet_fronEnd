@@ -39,6 +39,42 @@ function redirectToLogin(reason: 'expired' = 'expired') {
 
 let refreshPromise: Promise<boolean> | null = null;
 
+const REFRESH_LOCK = 'datasheet-auth-refresh';
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sessionStillFresh() {
+  const { expiresAt } = useAuthStore.getState();
+  return expiresAt != null && Date.now() < expiresAt - ACCESS_REFRESH_MARGIN_MS;
+}
+
+async function postRefresh(): Promise<LoginResponse | null> {
+  const response = await fetch(`${getBaseUrl()}/api/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) return null;
+  return (await response.json()) as LoginResponse;
+}
+
+/** 한 번 실패하면 바로 끊지 않는다. 다른 화면이 방금 갱신했을 수 있다. */
+async function refreshOnce(): Promise<boolean> {
+  if (sessionStillFresh()) return true;
+
+  let body = await postRefresh();
+  if (!body) {
+    await delay(400);
+    if (sessionStillFresh()) return true;
+    body = await postRefresh();
+  }
+  if (!body) return false;
+  useAuthStore.getState().setSession(body);
+  return true;
+}
+
 /** Refresh 쿠키로 Access 재발급. 실패 시 세션 정리. */
 export async function refreshAccessToken(): Promise<boolean> {
   if (refreshPromise) {
@@ -47,21 +83,16 @@ export async function refreshAccessToken(): Promise<boolean> {
 
   refreshPromise = (async () => {
     try {
-      const response = await fetch(`${getBaseUrl()}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      if (!response.ok) {
+      const run = () => refreshOnce();
+      const ok =
+        typeof navigator !== 'undefined' && navigator.locks
+          ? await navigator.locks.request(REFRESH_LOCK, run)
+          : await run();
+      if (!ok) {
         setLogoutNotice('expired');
         useAuthStore.getState().clearSession();
-        return false;
       }
-
-      const body = (await response.json()) as LoginResponse;
-      useAuthStore.getState().setSession(body);
-      return true;
+      return ok;
     } catch {
       setLogoutNotice('expired');
       useAuthStore.getState().clearSession();

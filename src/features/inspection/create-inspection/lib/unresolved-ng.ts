@@ -1,6 +1,7 @@
 import type { DatasheetItem } from '@/features/settings';
 
 import type { InspectionAnswers } from './inspection-answers';
+import { isItemActive } from './active-when';
 import { isInspectionItem } from './inspection-sequence';
 import { isNgAnswer } from './ng-event';
 
@@ -16,6 +17,7 @@ export function countUnresolvedNg(
 ): number {
   return items.filter((item) => {
     if (!isInspectionItem(item)) return false;
+    if (!isItemActive(item, items, answers)) return false;
     const answer = answers[item.id];
     if (!isNgAnswer(item, answer, unitSlotIndex)) return false;
     return !answer?.ngAction || answer.ngAction === 'RECHECK';

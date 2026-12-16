@@ -69,6 +69,7 @@ type DatasheetItemEditorProps = {
   onDraftRegionChange?: (
     region: DatasheetPdfRegion | null,
     label: string | null,
+    extra?: { region: DatasheetPdfRegion; label: string } | null,
   ) => void;
 };
 
@@ -93,11 +94,22 @@ type FormState = {
   posY: number;
   posWidth: number;
   posHeight: number;
+  /** 같은 값을 다른 칸에도 적기 */
+  secondPosition: boolean;
+  /** PDF 드래그가 덮어쓸 위치 */
+  positionTarget: 1 | 2;
+  pdfPage2: number | null;
+  posX2: number | null;
+  posY2: number | null;
+  posWidth2: number | null;
+  posHeight2: number | null;
   slots: DatasheetItemSlotUpsert[];
   /** 배열일 때 PDF 드래그 대상 슬롯 */
   activeSlotIndex: number;
   dependsOnItemId: number | null;
   rangeRules: RangeRuleForm[];
+  activeWhenItemId: number | null;
+  activeWhenSlotIndex: number | null;
 };
 
 function emptyForm(): FormState {
@@ -122,10 +134,19 @@ function emptyForm(): FormState {
     posY: 780,
     posWidth: 40,
     posHeight: 18,
+    secondPosition: false,
+    positionTarget: 1,
+    pdfPage2: null,
+    posX2: null,
+    posY2: null,
+    posWidth2: null,
+    posHeight2: null,
     slots: [],
     activeSlotIndex: 0,
     dependsOnItemId: null,
     rangeRules: [],
+    activeWhenItemId: null,
+    activeWhenSlotIndex: null,
   };
 }
 
@@ -195,6 +216,14 @@ function fromItem(item: DatasheetItem, siblings: DatasheetItem[]): FormState {
     posY: item.posY,
     posWidth: item.posWidth ?? 40,
     posHeight: item.posHeight ?? 18,
+    secondPosition:
+      item.pdfPage2 != null && item.posX2 != null && item.posY2 != null,
+    positionTarget: 1,
+    pdfPage2: item.pdfPage2 ?? null,
+    posX2: item.posX2 ?? null,
+    posY2: item.posY2 ?? null,
+    posWidth2: item.posWidth2 ?? null,
+    posHeight2: item.posHeight2 ?? null,
     slots: (item.slots ?? []).map((slot) => ({
       id: slot.id,
       slotIndex: slot.slotIndex,
@@ -208,6 +237,8 @@ function fromItem(item: DatasheetItem, siblings: DatasheetItem[]): FormState {
     activeSlotIndex: 0,
     dependsOnItemId,
     rangeRules,
+    activeWhenItemId: item.activeWhenItemId ?? null,
+    activeWhenSlotIndex: item.activeWhenSlotIndex ?? null,
   };
 }
 
@@ -279,6 +310,13 @@ export const DatasheetItemEditor = forwardRef<
   );
   const [error, setError] = useState<string | null>(null);
   const [hasDrawn, setHasDrawn] = useState(() => !creating && item != null);
+  const [drawnSecond, setDrawnSecond] = useState(
+    () =>
+      !creating &&
+      item?.pdfPage2 != null &&
+      item.posX2 != null &&
+      item.posY2 != null,
+  );
   const [drawnSlotIndexes, setDrawnSlotIndexes] = useState<Set<number>>(() =>
     !creating && item
       ? new Set((item.slots ?? []).map((_, index) => index))
@@ -305,11 +343,15 @@ export const DatasheetItemEditor = forwardRef<
       setForm(emptyForm());
       setError(null);
       setHasDrawn(false);
+      setDrawnSecond(false);
       setDrawnSlotIndexes(new Set());
     } else if (item) {
       setForm(fromItem(item, siblingItems));
       setError(null);
       setHasDrawn(true);
+      setDrawnSecond(
+        item.pdfPage2 != null && item.posX2 != null && item.posY2 != null,
+      );
       setDrawnSlotIndexes(
         new Set((item.slots ?? []).map((_, index) => index)),
       );
@@ -323,29 +365,50 @@ export const DatasheetItemEditor = forwardRef<
       return;
     }
 
+    const primary = {
+      pdfPage: form.pdfPage,
+      posX: form.posX,
+      posY: form.posY,
+      posWidth: form.posWidth,
+      posHeight: form.posHeight,
+    };
+    const secondary =
+      form.secondPosition &&
+      form.pdfPage2 != null &&
+      form.posX2 != null &&
+      form.posY2 != null
+        ? {
+            pdfPage: form.pdfPage2,
+            posX: form.posX2,
+            posY: form.posY2,
+            posWidth: form.posWidth2,
+            posHeight: form.posHeight2,
+          }
+        : null;
+    const editingSecond =
+      !form.array && form.secondPosition && form.positionTarget === 2;
     const target = form.array
       ? form.slots[form.activeSlotIndex]
-      : {
-          pdfPage: form.pdfPage,
-          posX: form.posX,
-          posY: form.posY,
-          posWidth: form.posWidth,
-          posHeight: form.posHeight,
-        };
+      : editingSecond
+        ? secondary
+        : primary;
 
-    if (!target) {
-      onDraftRegionChange(null, null);
-      return;
-    }
-
-    const region = toPdfRegion(target, pageWidth, pageHeight);
     const slotLabel = form.array
       ? form.slots[form.activeSlotIndex]?.label
       : undefined;
     const label = form.array
       ? `${form.label || '새 항목'} · ${slotLabel ?? `슬롯${form.activeSlotIndex + 1}`}`
-      : form.label || '새 항목';
-    onDraftRegionChange(region, label);
+      : `${form.label || '새 항목'}${form.secondPosition ? ` · 위치 ${form.positionTarget}` : ''}`;
+    const region = target ? toPdfRegion(target, pageWidth, pageHeight) : null;
+    const other = form.array ? null : editingSecond ? primary : secondary;
+    const extraRegion = other ? toPdfRegion(other, pageWidth, pageHeight) : null;
+    onDraftRegionChange(
+      region,
+      label,
+      extraRegion
+        ? { region: extraRegion, label: editingSecond ? '위치 1' : '위치 2' }
+        : null,
+    );
   }, [
     creating,
     item,
@@ -358,6 +421,20 @@ export const DatasheetItemEditor = forwardRef<
   useImperativeHandle(ref, () => ({
     applyPosition(position) {
       const prev = formRef.current;
+
+      if (!prev.array && prev.secondPosition && prev.positionTarget === 2) {
+        setDrawnSecond(true);
+        setForm({
+          ...prev,
+          pdfPage2: position.pdfPage,
+          posX2: position.posX,
+          posY2: position.posY,
+          posWidth2: position.posWidth,
+          posHeight2: position.posHeight,
+        });
+        return;
+      }
+
       setHasDrawn(true);
 
       if (prev.array && prev.slots.length > 0) {
@@ -428,6 +505,22 @@ export const DatasheetItemEditor = forwardRef<
       setError('저장 전에 PDF에서 좌표 박스를 드래그하세요.');
       return;
     }
+    if (
+      !form.array &&
+      form.secondPosition &&
+      (!drawnSecond ||
+        form.pdfPage2 == null ||
+        form.posX2 == null ||
+        form.posY2 == null)
+    ) {
+      setError('위치 2를 선택한 뒤 PDF에서 박스를 드래그하세요.');
+      update('positionTarget', 2);
+      return;
+    }
+    if (form.activeWhenItemId != null && form.activeWhenSlotIndex == null) {
+      setError('검사 조건의 슬롯을 선택하세요.');
+      return;
+    }
     if (creating && form.array) {
       const missing = form.slots.findIndex(
         (_, index) => !drawnSlotIndexes.has(index),
@@ -466,6 +559,9 @@ export const DatasheetItemEditor = forwardRef<
       required: form.required,
       skippable: form.skippable,
       advanceOnOk: form.advanceOnOk,
+      activeWhenItemId: form.activeWhenItemId,
+      activeWhenSlotIndex:
+        form.activeWhenItemId == null ? null : form.activeWhenSlotIndex,
       ngReasons: form.ngReasons.map((reason) => reason.trim()).filter(Boolean),
       specDescription: form.specDescription.trim() || null,
       pdfPage: form.pdfPage,
@@ -473,6 +569,11 @@ export const DatasheetItemEditor = forwardRef<
       posY: form.posY,
       posWidth: form.posWidth,
       posHeight: form.posHeight,
+      pdfPage2: !form.array && form.secondPosition ? form.pdfPage2 : null,
+      posX2: !form.array && form.secondPosition ? form.posX2 : null,
+      posY2: !form.array && form.secondPosition ? form.posY2 : null,
+      posWidth2: !form.array && form.secondPosition ? form.posWidth2 : null,
+      posHeight2: !form.array && form.secondPosition ? form.posHeight2 : null,
       slots: form.array ? form.slots : [],
       rangeRules,
     };
@@ -542,6 +643,8 @@ export const DatasheetItemEditor = forwardRef<
                 const next = { ...prev, inputType };
                 if (inputType === 'OK_NG') {
                   next.array = true;
+                  next.secondPosition = false;
+                  next.positionTarget = 1;
                   next.slots = defaultSlotsForType(inputType, prev);
                   next.activeSlotIndex = 0;
                 }
@@ -566,6 +669,8 @@ export const DatasheetItemEditor = forwardRef<
               setForm((prev) => ({
                 ...prev,
                 array: v,
+                secondPosition: v ? false : prev.secondPosition,
+                positionTarget: v ? 1 : prev.positionTarget,
                 slots: v
                   ? prev.slots.length > 0
                     ? prev.slots
@@ -595,6 +700,67 @@ export const DatasheetItemEditor = forwardRef<
             checked={form.allowNegative}
             onChange={(v) => update('allowNegative', v)}
           />
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-[#e8eaed] p-3">
+          <p className="text-sm font-semibold text-[#1f1f1f]">이 슬롯일 때만 검사</p>
+          <p className="text-xs text-[#8b8f96]">
+            기준 항목에서 고른 슬롯과 같을 때만 검사 순서에 넣고 필수로 봅니다.
+          </p>
+          <Field label="기준 항목">
+            <select
+              value={form.activeWhenItemId ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw) {
+                  setForm((prev) => ({
+                    ...prev,
+                    activeWhenItemId: null,
+                    activeWhenSlotIndex: null,
+                  }));
+                  return;
+                }
+                const id = Number(raw);
+                const source = rangeSourceItems.find((entry) => entry.id === id);
+                setForm((prev) => ({
+                  ...prev,
+                  activeWhenItemId: id,
+                  activeWhenSlotIndex: source?.slots?.[0]?.slotIndex ?? null,
+                }));
+              }}
+              className="flex h-9 w-full rounded-lg border border-[#d8dce3] bg-white px-3 text-sm text-[#1f1f1f]"
+            >
+              <option value="">항상 검사</option>
+              {rangeSourceItems.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {form.activeWhenItemId != null && (
+            <Field label="슬롯">
+              <select
+                value={form.activeWhenSlotIndex ?? ''}
+                onChange={(e) =>
+                  update(
+                    'activeWhenSlotIndex',
+                    e.target.value === '' ? null : Number(e.target.value),
+                  )
+                }
+                className="flex h-9 w-full rounded-lg border border-[#d8dce3] bg-white px-3 text-sm text-[#1f1f1f]"
+              >
+                {(
+                  rangeSourceItems.find((entry) => entry.id === form.activeWhenItemId)
+                    ?.slots ?? []
+                ).map((slot) => (
+                  <option key={slot.slotIndex} value={slot.slotIndex}>
+                    {slot.label || `슬롯${slot.slotIndex + 1}`}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
         </div>
 
         <div className="space-y-2 rounded-xl border border-[#e8eaed] p-3">
@@ -756,6 +922,61 @@ export const DatasheetItemEditor = forwardRef<
           </div>
         )}
 
+        {!form.array && (
+          <div className="space-y-2 rounded-xl border border-[#e8eaed] px-3 py-3">
+            <label className="flex items-start gap-2 text-sm font-semibold text-[#1f1f1f]">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={form.secondPosition}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  if (!on) setDrawnSecond(false);
+                  setForm((prev) => ({
+                    ...prev,
+                    secondPosition: on,
+                    positionTarget: on ? 2 : 1,
+                    pdfPage2: on ? prev.pdfPage2 : null,
+                    posX2: on ? prev.posX2 : null,
+                    posY2: on ? prev.posY2 : null,
+                    posWidth2: on ? prev.posWidth2 : null,
+                    posHeight2: on ? prev.posHeight2 : null,
+                  }));
+                }}
+              />
+              같은 값을 다른 위치에도 적기
+            </label>
+            <p className="text-[11px] leading-relaxed text-[#8b8f96]">
+              한 번 입력한 값이 두 칸에 같이 들어갑니다. 위치 2를 고른 뒤 PDF에서 박스를 드래그하세요.
+            </p>
+            {form.secondPosition && (
+              <>
+                <div className="flex gap-2">
+                  {([1, 2] as const).map((target) => (
+                    <button
+                      key={target}
+                      type="button"
+                      onClick={() => update('positionTarget', target)}
+                      className={`h-9 flex-1 rounded-lg text-sm font-semibold ${
+                        form.positionTarget === target
+                          ? 'bg-[#1f1f1f] text-white'
+                          : 'border border-[#d8dce3] text-[#1f1f1f]'
+                      }`}
+                    >
+                      위치 {target}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[#8b8f96]">
+                  {form.posX2 == null || form.pdfPage2 == null
+                    ? '위치 2가 아직 없습니다.'
+                    : `위치 2 · p${form.pdfPage2} · (${form.posX2}, ${form.posY2})`}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         <div
           className={`rounded-xl px-3 py-2 text-xs ${
             hasDrawn
@@ -767,6 +988,9 @@ export const DatasheetItemEditor = forwardRef<
             ? `좌표 지정됨 · p${form.pdfPage} · (${form.posX}, ${form.posY}) · ${form.posWidth}×${form.posHeight}`
             : 'PDF에서 드래그해 좌표를 지정하세요.'}
           {form.array ? ' · 슬롯을 선택한 뒤 각각 드래그' : ''}
+          {!form.array && form.secondPosition
+            ? ` · 지금 그리는 곳: 위치 ${form.positionTarget}`
+            : ''}
         </div>
 
         {form.array && (

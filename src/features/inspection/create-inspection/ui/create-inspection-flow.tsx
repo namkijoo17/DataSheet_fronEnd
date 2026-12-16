@@ -20,6 +20,7 @@ import {
   recordInspectionRecheck,
   recordInspectionRecheckResult,
   restartInspection,
+  saveInspectionAnswer,
   startInspection,
 } from '../api/inspection-api';
 import type { InspectionAnswers } from '../lib/inspection-answers';
@@ -69,6 +70,26 @@ type CreateInspectionFlowProps = {
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function hasBasicContent(answer: InspectionAnswers[number] | undefined) {
+  if (!answer || answer.skipped) return false;
+  if (answer.value?.trim()) return true;
+  if (answer.slotIndex != null) return true;
+  return Object.values(answer.slotValues ?? {}).some((value) => value?.trim());
+}
+
+/** 기본정보 입력을 항목 답변으로 저장해 PDF 칸에 남긴다. */
+async function persistBasicFields(
+  inspectionId: number,
+  fields: BasicInfoFormValues['fields'],
+) {
+  const jobs = Object.entries(fields).filter(([, answer]) => hasBasicContent(answer));
+  await Promise.all(
+    jobs.map(([itemId, answer]) =>
+      saveInspectionAnswer(inspectionId, Number(itemId), toAnswerPayload(answer)),
+    ),
+  );
 }
 
 export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
@@ -138,6 +159,7 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
     setStarting(true);
     try {
       const body = { mode: selectedMode, basic: toBasicPayload(basicValues) };
+      let id = inspectionId;
       if (inspectionId != null) {
         if (modeChanged) {
           // 모드가 바뀌면 서버 답변도 초기화되므로 대기 중 저장은 버린다
@@ -147,12 +169,14 @@ export function CreateInspectionFlow({ resume }: CreateInspectionFlowProps) {
           await queue?.flush(8000);
         }
         await restartInspection(inspectionId, body);
-        if (modeChanged) resetAnswers({});
       } else {
         const created = await startInspection({ datasheetId: datasheet.id, ...body });
+        id = created.id;
         setInspectionId(created.id);
-        resetAnswers({});
       }
+      if (id != null) await persistBasicFields(id, basicValues.fields);
+      const kept = modeChanged ? {} : { ...answersRef.current };
+      resetAnswers({ ...kept, ...basicValues.fields });
       setMode(selectedMode);
       // 디버깅 모드는 먼저 검사할 항목을 고른다
       setStep(selectedMode === 'DEBUG' ? 'select' : 'inspect');

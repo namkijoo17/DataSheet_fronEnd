@@ -12,6 +12,8 @@ type DatasheetPdfViewerProps = {
   datasheetId: number;
   selectedLabel?: string | null;
   selectedRegion?: DatasheetPdfRegion | null;
+  extraLabel?: string | null;
+  extraRegion?: DatasheetPdfRegion | null;
   editMode?: boolean;
   canDraw?: boolean;
   onRegionDrawn?: (region: DatasheetPdfRegion) => void;
@@ -39,6 +41,8 @@ export function DatasheetPdfViewer({
   datasheetId,
   selectedLabel,
   selectedRegion,
+  extraLabel,
+  extraRegion,
   editMode = false,
   canDraw = false,
   onRegionDrawn,
@@ -144,9 +148,10 @@ export function DatasheetPdfViewer({
   }, [datasheetId]);
 
   useEffect(() => {
-    if (!selectedRegion || pageCount < 1) return;
-    setCurrentPage(clamp(selectedRegion.page, 1, pageCount));
-  }, [selectedRegion, pageCount]);
+    const page = selectedRegion?.page ?? extraRegion?.page;
+    if (!page || pageCount < 1) return;
+    setCurrentPage(clamp(page, 1, pageCount));
+  }, [selectedRegion, extraRegion, pageCount]);
 
   const draftRegion =
     drag == null
@@ -269,6 +274,12 @@ export function DatasheetPdfViewer({
                 selectedRegion={
                   selectedRegion?.page === currentPage ? selectedRegion : null
                 }
+                extraLabel={
+                  extraRegion?.page === currentPage ? extraLabel : null
+                }
+                extraRegion={
+                  extraRegion?.page === currentPage ? extraRegion : null
+                }
                 draftRegion={
                   draftRegion?.page === currentPage ? draftRegion : null
                 }
@@ -368,6 +379,8 @@ function PdfPage({
   zoom,
   selectedLabel,
   selectedRegion,
+  extraLabel,
+  extraRegion,
   draftRegion,
   editMode,
   onPointerDown,
@@ -382,6 +395,8 @@ function PdfPage({
   zoom: number;
   selectedLabel?: string | null;
   selectedRegion: DatasheetPdfRegion | null;
+  extraLabel?: string | null;
+  extraRegion: DatasheetPdfRegion | null;
   draftRegion: DatasheetPdfRegion | null;
   editMode: boolean;
   onPointerDown: (
@@ -485,6 +500,23 @@ function PdfPage({
       onPointerCancel={() => onPointerUp()}
     >
       <canvas ref={canvasRef} className="pointer-events-none block" />
+      {rendered && extraRegion && (
+        <div
+          className="pointer-events-none absolute rounded-sm border-2 border-[#d97706] bg-[#d97706]/10"
+          style={{
+            left: `${extraRegion.x}%`,
+            top: `${extraRegion.y}%`,
+            width: `${extraRegion.width}%`,
+            height: `${extraRegion.height}%`,
+          }}
+        >
+          {extraLabel && (
+            <span className="absolute -top-6 left-0 whitespace-nowrap rounded bg-[#d97706] px-2 py-0.5 text-[11px] font-semibold text-white">
+              {extraLabel}
+            </span>
+          )}
+        </div>
+      )}
       {rendered && selectedRegion && (
         <div
           className="pointer-events-none absolute rounded-sm border-2 border-[#2563eb] bg-[#2563eb]/15 transition-all duration-300"

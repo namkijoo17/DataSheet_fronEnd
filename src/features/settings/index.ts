@@ -34,6 +34,7 @@ export {
   toPdfRegion,
   fromPdfRegion,
   getItemPdfRegion,
+  getItemSecondPdfRegion,
   getSlotPdfRegion,
 } from './lib/pdf-region';
 export { formatRevision, formatItemRange } from './lib/format';

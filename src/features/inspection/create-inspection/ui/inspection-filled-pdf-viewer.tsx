@@ -357,9 +357,8 @@ function FilledPage({
 }
 
 /**
- * 오버레이 글자 크기.
- * - 썸네일(compact): 기존처럼 화면 너비 기준 고정 범위
- * - 크게 보기: 칸 높이에 비례하고, 칸 너비를 약간만 넘도록 제한 → 확대해도 칸 대비 비율 유지
+ * 오버레이 글자 크기. 미리보기와 크게 보기 모두 칸 높이에 맞춘다.
+ * 미리보기에서 최소 9px로 고정하면 칸보다 글자가 커져 밖으로 나간다.
  */
 function resolveTextFontSize(
   text: string,
@@ -367,10 +366,15 @@ function resolveTextFontSize(
   pageSize: { width: number; height: number },
   compact: boolean,
 ) {
-  if (compact || !pageSize.width || !pageSize.height) {
-    return 'clamp(9px, 1.6vw, 14px)';
+  if (!pageSize.width || !pageSize.height) {
+    return compact ? '6px' : 'clamp(9px, 1.6vw, 14px)';
   }
-  const size = computeOverlayFontPx(text, region, pageSize, { min: 8, max: 48 });
+  const size = computeOverlayFontPx(
+    text,
+    region,
+    pageSize,
+    compact ? { min: 1, max: 12 } : { min: 8, max: 48 },
+  );
   return `${size.toFixed(1)}px`;
 }
 

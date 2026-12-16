@@ -14,6 +14,8 @@ import {
   judgeNumberDetail,
   resolveDisplayJudgment,
 } from './inspection-answers';
+import { isItemActive } from './active-when';
+import { isNgSlotLabel, isOkSlotLabel } from './judgment-slot';
 import { isInspectionItem } from './inspection-sequence';
 import type { InspectionModeId } from '../model/inspection-modes';
 
@@ -58,6 +60,42 @@ function regionOf(
   return toPdfRegion(position, detail.pageWidth, detail.pageHeight);
 }
 
+/** 항목 위치와, 있으면 같은 값을 한 번 더 적을 위치 */
+function itemPositions(item: DatasheetItem) {
+  const positions: Array<
+    Pick<DatasheetItem, 'pdfPage' | 'posX' | 'posY' | 'posWidth' | 'posHeight'>
+  > = [item];
+  if (item.pdfPage2 != null && item.posX2 != null && item.posY2 != null) {
+    positions.push({
+      pdfPage: item.pdfPage2,
+      posX: item.posX2,
+      posY: item.posY2,
+      posWidth: item.posWidth2 ?? null,
+      posHeight: item.posHeight2 ?? null,
+    });
+  }
+  return positions;
+}
+
+function pushOnItem(
+  marks: InspectionOverlay[],
+  id: string,
+  item: DatasheetItem,
+  detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,
+  kind: OverlayKind,
+  text?: string,
+) {
+  itemPositions(item).forEach((position, index) => {
+    pushMark(
+      marks,
+      index === 0 ? id : `${id}-pos2`,
+      regionOf(position, detail),
+      kind,
+      text,
+    );
+  });
+}
+
 function findSlot(
   item: DatasheetItem,
   slotIndex: number | null | undefined,
@@ -71,18 +109,9 @@ function findJudgmentSlot(
   judgment: 'OK' | 'NG',
 ): DatasheetItemSlot | null {
   const slots = item.slots ?? [];
-  const matched = slots.find((slot) => {
-    const label = slot.label.toUpperCase();
-    if (judgment === 'NG') {
-      return label.includes('NG') || slot.label.includes('불') || label === 'X';
-    }
-    return (
-      label.includes('OK') ||
-      slot.label.includes('양') ||
-      label === 'O' ||
-      label.includes('양호')
-    );
-  });
+  const matched = slots.find((slot) =>
+    judgment === 'NG' ? isNgSlotLabel(slot.label) : isOkSlotLabel(slot.label),
+  );
   if (matched) return matched;
   if (slots.length === 0) return null;
   if (judgment === 'OK') return slots[0];
@@ -120,28 +149,21 @@ function overlayForInspectionItem(
   if (answer.skipped) {
     const slots = item.slots ?? [];
     const skipSlot = item.array
-      ? slots.find((slot) => {
-          const label = slot.label.toUpperCase();
-          return (
-            label.includes('OK') ||
-            label.includes('양') ||
-            label === 'O' ||
-            (!label.includes('NG') && !slot.label.includes('불') && label !== 'X')
-          );
-        }) ??
-        slots.find((slot) => {
-          const label = slot.label.toUpperCase();
-          return !label.includes('NG') && !slot.label.includes('불') && label !== 'X';
-        }) ??
+      ? slots.find((slot) => isOkSlotLabel(slot.label)) ??
+        slots.find((slot) => !isNgSlotLabel(slot.label)) ??
         null
       : null;
-    pushMark(
-      marks,
-      `item-${item.id}-skip`,
-      regionOf(skipSlot ?? item, detail),
-      'text',
-      'SKIP',
-    );
+    if (skipSlot) {
+      pushMark(
+        marks,
+        `item-${item.id}-skip`,
+        regionOf(skipSlot, detail),
+        'text',
+        'SKIP',
+      );
+    } else {
+      pushOnItem(marks, `item-${item.id}-skip`, item, detail, 'text', 'SKIP');
+    }
     return marks;
   }
 
@@ -186,10 +208,11 @@ function overlayForInspectionItem(
     }
 
     if (judgment) {
-      pushMark(
+      pushOnItem(
         marks,
         `item-${item.id}-judgment`,
-        regionOf(item, detail),
+        item,
+        detail,
         item.inputType === 'CHECK' ? 'check' : 'circle',
       );
     }
@@ -205,13 +228,7 @@ function overlayForInspectionItem(
         ? String(judged.value)
         : raw;
     const withUnit = item.unit ? `${display}` : display;
-    pushMark(
-      marks,
-      `item-${item.id}-value`,
-      regionOf(item, detail),
-      'text',
-      withUnit,
-    );
+    pushOnItem(marks, `item-${item.id}-value`, item, detail, 'text', withUnit);
     return marks;
   }
 
@@ -232,13 +249,7 @@ function overlayForInspectionItem(
 
   const value = answer.value?.trim();
   if (value) {
-    pushMark(
-      marks,
-      `item-${item.id}-value`,
-      regionOf(item, detail),
-      'text',
-      value,
-    );
+    pushOnItem(marks, `item-${item.id}-value`, item, detail, 'text', value);
   }
   return marks;
 }
@@ -254,15 +265,57 @@ function matchBasicItem(
   return null;
 }
 
+function hasStoredValue(answer: InspectionAnswer | undefined) {
+  if (!answer || answer.skipped) return false;
+  if (answer.value?.trim()) return true;
+  if (answer.slotIndex != null) return true;
+  return Object.values(answer.slotValues ?? {}).some((value) => value?.trim());
+}
+
+/** 년/월/일처럼 슬롯마다 값이 있으면 각 칸에 적는다. 선택형은 기존 표시를 쓴다. */
+function overlayForStoredAnswer(
+  item: DatasheetItem,
+  answer: InspectionAnswer,
+  detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,
+  unitSlotIndex: number | null,
+): InspectionOverlay[] {
+  const slots = item.slots ?? [];
+  const slottedText =
+    item.array &&
+    slots.length > 0 &&
+    answer.slotValues &&
+    item.inputType !== 'CHECK' &&
+    item.inputType !== 'CIRCLE' &&
+    item.inputType !== 'OK_NG';
+  if (slottedText) {
+    const marks: InspectionOverlay[] = [];
+    for (const slot of slots) {
+      const value = answer.slotValues?.[slot.slotIndex]?.trim();
+      if (!value) continue;
+      pushMark(
+        marks,
+        `item-${item.id}-slot-${slot.slotIndex}`,
+        regionOf(slot, detail),
+        'text',
+        value,
+      );
+    }
+    if (marks.length > 0) return marks;
+  }
+  return overlayForInspectionItem(item, answer, detail, unitSlotIndex);
+}
+
 function overlaysForBasicInfo(
   items: DatasheetItem[],
   basic: BasicInfoFormValues,
   detail: Pick<DatasheetDetail, 'pageWidth' | 'pageHeight'>,
+  answers: InspectionAnswers,
 ): InspectionOverlay[] {
   const marks: InspectionOverlay[] = [];
 
   const placeText = (item: DatasheetItem | null, id: string, text: string) => {
     if (!item || !text.trim()) return;
+    if (hasStoredValue(answers[item.id])) return;
     if (item.array && (item.slots?.length ?? 0) > 0) {
       // 검사일 년/월/일 등
       const parts = text.includes('-')
@@ -283,7 +336,15 @@ function overlaysForBasicInfo(
       });
       return;
     }
-    pushMark(marks, id, regionOf(item, detail), 'text', text.trim());
+    itemPositions(item).forEach((position, index) => {
+      pushMark(
+        marks,
+        index === 0 ? id : `${id}-pos2`,
+        regionOf(position, detail),
+        'text',
+        text.trim(),
+      );
+    });
   };
 
   const placeCheckOnMatchingSlot = (
@@ -292,6 +353,7 @@ function overlaysForBasicInfo(
     label: string,
   ) => {
     if (!item || !label.trim()) return;
+    if (hasStoredValue(answers[item.id])) return;
     const slot = (item.slots ?? []).find(
       (s) => s.label === label || s.label.includes(label),
     );
@@ -413,11 +475,18 @@ export function buildInspectionOverlays(params: {
   const { items, answers, basic, detail, mode } = params;
   const unitSlotIndex = resolveUnitSlotIndex(items, basic.unit);
   const marks: InspectionOverlay[] = [
-    ...overlaysForBasicInfo(items, basic, detail),
+    ...overlaysForBasicInfo(items, basic, detail, answers),
   ];
 
   for (const item of items) {
-    if (!isInspectionItem(item)) continue;
+    if (!isInspectionItem(item)) {
+      const answer = answers[item.id];
+      if (answer && hasStoredValue(answer)) {
+        marks.push(...overlayForStoredAnswer(item, answer, detail, unitSlotIndex));
+      }
+      continue;
+    }
+    if (!isItemActive(item, items, answers)) continue;
     if (mode === 'DEBUG' && answers[item.id]?.skipped) continue;
     marks.push(
       ...overlayForInspectionItem(
@@ -446,6 +515,7 @@ export function buildInspectionResultRows(params: {
       return a.itemNo - b.itemNo;
     })
     // 디버깅 모드: 고르지 않은 항목은 SKIP 이 아니라 검사 대상에서 제외한다 (결과에 나타나지 않음)
+    .filter((item) => isItemActive(item, items, answers))
     .filter((item) => !(params.mode === 'DEBUG' && answers[item.id]?.skipped))
     .map((item) => {
       const answer = answers[item.id];
